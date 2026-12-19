@@ -137,6 +137,9 @@ label.lbl{display:block;text-align:left;font-size:13px;font-weight:650;color:var
 .attach-btn{display:flex;align-items:center;gap:7px;color:#ff8fa3;font-weight:700;font-size:14px;padding:8px 12px;border-radius:999px;background:rgba(232,54,79,.12)}
 .composer-preview{position:relative;margin:10px 0 4px}
 .composer-preview img{width:100%;max-height:340px;object-fit:cover;border-radius:16px;display:block}
+.composer-hint{color:#ffb3c0;font-size:13.5px;line-height:1.45;margin:8px 0 2px}
+.file-input{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}
+label.attach-btn,label.avatar-edit{cursor:pointer;-webkit-tap-highlight-color:transparent}
 .preview-remove{position:absolute;top:8px;right:8px;width:32px;height:32px;border-radius:50%;background:rgba(0,0,0,.65);color:#fff;font-size:18px;display:grid;place-items:center}
 .post-img{width:100%;max-height:520px;object-fit:cover;border-radius:16px;display:block;margin-top:11px}
 .comment{display:flex;gap:9px;align-items:flex-start}
@@ -219,11 +222,14 @@ async function restRequest(method, path, body, prefer, single){
   if (single) headers["Accept"] = "application/vnd.pgrst.object+json";
   var res;
   try {
+    var ctrl = ("AbortController" in window) ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function(){ ctrl.abort(); }, 25000) : null;
     res = await fetch(SUPABASE_URL + "/rest/v1/" + path, {
-      method: method, headers: headers,
+      method: method, headers: headers, signal: ctrl ? ctrl.signal : undefined,
       body: body == null ? undefined : JSON.stringify(body)
     });
-  } catch(e){ return { data: null, error: { message: "Network error — check your connection and try again." }, count: null }; }
+    if (timer) clearTimeout(timer);
+  } catch(e){ return { data: null, error: { message: "Network error or timeout — check your connection and try again." }, count: null }; }
   var count = null;
   var range = res.headers.get("content-range");
   if (range && range.indexOf("/") > -1){ var n = parseInt(range.split("/")[1], 10); if (!isNaN(n)) count = n; }
@@ -332,7 +338,7 @@ setInterval(function(){
       });
   } else if (state.tab === "feed"){
     var c = document.getElementById("composer");
-    if ((!c || !c.value) && !state.composerImage) loadFeed();
+    if ((!c || !c.value) && !state.composerText && !state.composerImage) loadFeed();
   }
 }, 6000);
 
@@ -348,7 +354,7 @@ var state = {
   activeConv: null, messages: [],
   counts: { posts: 0, followers: 0, following: 0 },
   editing: false, profileSaved: false, editError: "",
-  composerImage: null, composerBusy: false, avatarBusy: false, avatarError: ""
+  composerImage: null, composerBusy: false, composerText: "", composerHint: "", avatarBusy: false, avatarError: ""
 };
 var feedChannel = null, msgChannel = null, badgeSeq = 0;
 
@@ -364,7 +370,7 @@ function avatarHtml(p, cls){
 /* Compress an image file client-side to a JPEG data URL. */
 function compressImage(file, maxDim, square){
   return new Promise(function(resolve, reject){
-    if (!file || !/^image\//.test(file.type || "")) { reject(new Error("That file is not a picture.")); return; }
+    if (!file || !(/^(image\/|$)/.test(file.type || "") || /\.(heic|heif|jpg|jpeg|png|webp)$/i.test(file.name || ""))) { reject(new Error("That file is not a picture. Try a JPG or PNG.")); return; }
     var url = URL.createObjectURL(file), img = new Image();
     img.onload = function(){
       try {
@@ -380,7 +386,7 @@ function compressImage(file, maxDim, square){
         resolve(out);
       } catch(e){ URL.revokeObjectURL(url); reject(new Error("Could not read that picture. Try another one.")); }
     };
-    img.onerror = function(){ URL.revokeObjectURL(url); reject(new Error("Could not read that picture. Try another one.")); };
+    img.onerror = function(){ URL.revokeObjectURL(url); reject(new Error("Could not read that picture (HEIC sometimes fails) — screenshot it or pick a JPG/PNG, then try again.")); };
     img.src = url;
   });
 }
@@ -581,13 +587,14 @@ function suggestedHtml(){
 function feedHtml(){
   var h = '<div class="topbar"><h1><span class="lets">Lets</span> <span class="chat">Chat</span></h1><span class="post-meta">Feed</span></div>'
     + suggestedHtml()
-    + '<div class="composer"><textarea id="composer" placeholder="What\'s happening, '+displayName(state.me)+'?" maxlength="2000"></textarea>'
+    + '<div class="composer"><textarea id="composer" placeholder="What\'s happening, '+displayName(state.me)+'?" maxlength="2000">'+esc(state.composerText)+'</textarea>'
     + (state.composerImage ? '<div class="composer-preview"><img src="'+esc(state.composerImage)+'" alt="Picture to post">'
         + '<button class="preview-remove" data-action="remove-post-image" aria-label="Remove picture">×</button></div>' : '')
-    + '<div class="composer-row"><button class="attach-btn" data-action="attach-post-image">📷 Picture</button>'
-    + '<span class="post-meta" id="composer-count">0/2000</span>'
-    + '<button class="post-btn" id="post-btn" data-action="create-post" '+((state.composerImage && !state.composerBusy) ? "" : "disabled")+'>'+(state.composerBusy ? "Posting…" : "Post")+'</button></div>'
-    + '<input type="file" id="post-image-input" accept="image/*" hidden></div>';
+    + (state.composerHint ? '<p class="composer-hint" id="composer-hint">'+esc(state.composerHint)+'</p>' : '')
+    + '<div class="composer-row"><label class="attach-btn" for="post-image-input">📷 Picture</label>'
+    + '<span class="post-meta" id="composer-count">'+state.composerText.length+'/2000</span>'
+    + '<button class="post-btn" id="post-btn" data-action="create-post" '+(state.composerBusy ? "disabled" : "")+'>'+(state.composerBusy ? "Posting…" : "Post")+'</button></div>'
+    + '<input type="file" id="post-image-input" accept="image/*" class="file-input"></div>';
   if (state.feedError) h += '<p class="note">' + esc(state.feedError) + '</p>';
   if (state.feedLoading) h += '<p class="empty loading-state">Loading feed…</p>';
   else if (!state.posts.length) h += '<p class="empty">No posts yet.<br>Be the first — write something above and tap Post.</p>';
@@ -638,7 +645,7 @@ async function loadFeed(){
   /* Keep device-local test posts across refreshes. */
   state.posts = prevLocal.concat(state.posts);
   state.feedLoading = false;
-  if (state.tab === "feed" && !document.getElementById("composer")?.value && !state.composerImage) render();
+  if (state.tab === "feed" && !document.getElementById("composer")?.value && !state.composerText && !state.composerImage) render();
   else if (state.tab === "feed" && state.posts.length) { /* keep typing; refresh on next visit */ }
 }
 async function loadBerrySuggestion(){
@@ -653,35 +660,34 @@ async function loadBerrySuggestion(){
   if (state.tab === "feed") render();
 }
 async function createPost(){
-  var body = val("composer").trim(), image = state.composerImage;
-  if ((!body && !image) || state.composerBusy) return;
+  var body = (val("composer") || state.composerText || "").trim(), image = state.composerImage;
+  if (state.composerBusy) return;
+  if (!body && !image){
+    state.composerHint = "Write something first, or tap 📷 Picture to add a picture — then tap Post.";
+    render();
+    var ta = document.getElementById("composer"); if (ta) ta.focus();
+    return;
+  }
+  state.composerText = body; state.composerHint = "";
   state.composerBusy = true; render();
   var row = { author_id: state.me.id, body: body || "📷" };
-  var res = image
-    ? await sb.from("posts").insert(Object.assign({}, row, { image_url: image })).select().single()
-    : await sb.from("posts").insert(row).select().single();
-  var imageLocalOnly = false;
-  if (res.error && image && /image_url|column|schema cache/i.test(res.error.message || "")){
-    /* posts.image_url column not added yet: save the post, keep the
-       picture on this device, and say so plainly. */
-    res = await sb.from("posts").insert(row).select().single();
-    imageLocalOnly = !res.error;
-  }
-  state.composerBusy = false; state.composerImage = null;
+  var res;
+  try {
+    res = image
+      ? await sb.from("posts").insert(Object.assign({}, row, { image_url: image })).select().single()
+      : await sb.from("posts").insert(row).select().single();
+    if (res.error && image && /image_url|column|schema cache/i.test(res.error.message || "")){
+      res = await sb.from("posts").insert(row).select().single();
+      if (!res.error && res.data) saveLocalPostImage(res.data.id, image);
+    }
+  } catch(e){ res = { data: null, error: { message: (e && e.message) || "Network error" } }; }
+  state.composerBusy = false;
   if (res.error){
-    var localId = "local-" + Date.now();
-    if (image) saveLocalPostImage(localId, image);
-    state.posts.unshift({ id: localId, author_id: state.me.id, author: state.me,
-      body: body || "📷", created_at: new Date().toISOString(), like_count: 0, comment_count: 0, liked_by_me: false });
-    state.feedError = friendlyAuthError(res.error.message, "posts save on this device until database permissions are opened");
+    /* Keep text + picture so Berry can simply tap Post again. */
+    state.composerHint = "Post did not go through (" + res.error.message + "). Your text and picture are still here — check connection and tap Post again.";
     render(); return;
   }
-  if (image && imageLocalOnly && res.data){
-    var saved = saveLocalPostImage(res.data.id, image);
-    state.feedError = saved
-      ? "Picture posted — for now it shows on this device only, until the picture column is added to the database."
-      : "Post saved, but this device has no room to keep the picture. Free some space and post it again.";
-  } else state.feedError = "";
+  state.composerText = ""; state.composerImage = null; state.feedError = "";
   await loadFeed(); render();
 }
 async function changeAvatar(file){
@@ -938,8 +944,8 @@ function callsHtml(){
 function profileHtml(){
   var me = state.me;
   var h = '<div class="profile-head"><div class="avatar-wrap">'+avatarHtml(me,"lg")
-    + '<button class="avatar-edit" data-action="change-avatar" aria-label="Change profile picture">'+(state.avatarBusy ? "…" : "📷")+'</button></div>'
-    + '<input type="file" id="avatar-input" accept="image/*" hidden>'
+    + '<label class="avatar-edit" for="avatar-input" aria-label="Change profile picture">'+(state.avatarBusy ? "…" : "📷")+'</label></div>'
+    + '<input type="file" id="avatar-input" accept="image/*" class="file-input">'
     + (state.avatarError ? '<p class="err">'+esc(state.avatarError)+'</p>' : '')
     + '<h2>'+displayName(me)+badge(me,22)+'</h2>'
     + '<div class="handle">@'+esc(me.username)+'</div>'
@@ -948,7 +954,7 @@ function profileHtml(){
     + '<div><b>'+state.counts.followers+'</b><span>Followers</span></div>'
     + '<div><b>'+state.counts.following+'</b><span>Following</span></div></div></div>';
   if (state.editing){
-    h += '<div class="pad"><button class="btn btn-ghost" data-action="change-avatar">'+(state.avatarBusy ? "Saving picture…" : "📷 Change profile picture")+'</button>'
+    h += '<div class="pad"><label class="btn btn-ghost" for="avatar-input" style="display:block;text-align:center;cursor:pointer">'+(state.avatarBusy ? "Saving picture…" : "📷 Change profile picture")+'</label>'
       + '<label class="lbl">Display name</label>'
       + '<input class="field" id="edit-name" maxlength="60" value="'+esc(me.display_name || "")+'">'
       + '<label class="lbl">Bio</label>'
@@ -1049,9 +1055,10 @@ app.addEventListener("input", function(e){
   if (e.target.id === "f-username") state.authForm.username = e.target.value;
   if (e.target.id === "f-email") state.authForm.email = e.target.value;
   if (e.target.id === "composer"){
-    var c = document.getElementById("composer-count"), b = document.getElementById("post-btn");
+    state.composerText = e.target.value;
+    var c = document.getElementById("composer-count");
     if (c) c.textContent = e.target.value.length + "/2000";
-    if (b) b.disabled = !(e.target.value.trim() || state.composerImage) || state.composerBusy;
+    if (state.composerHint){ state.composerHint = ""; var h = document.getElementById("composer-hint"); if (h) h.remove(); }
   }
   if (e.target.id === "people-search"){ state.peopleSearch = e.target.value; loadPeople(e.target.value); }
   if (e.target.id === "chat-search"){
@@ -1071,14 +1078,13 @@ function refocus(id){
 }
 app.addEventListener("change", async function(e){
   if (e.target.id === "post-image-input" && e.target.files && e.target.files[0]){
-    var draft = val("composer");
+    state.composerText = val("composer") || state.composerText;
     try {
       state.composerImage = await compressImage(e.target.files[0], 1280, false);
-      state.feedError = "";
-    } catch(err){ state.feedError = err.message; }
+      state.feedError = ""; state.composerHint = "Picture added ✓ Now tap Post.";
+    } catch(err){ state.composerHint = err.message; }
+    e.target.value = "";
     render();
-    var c = document.getElementById("composer");
-    if (c){ c.value = draft; var b = document.getElementById("post-btn"); if (b) b.disabled = !(draft.trim() || state.composerImage); }
   }
   if (e.target.id === "avatar-input" && e.target.files && e.target.files[0]) changeAvatar(e.target.files[0]);
 });
