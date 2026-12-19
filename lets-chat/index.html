@@ -155,6 +155,16 @@ label.attach-btn,label.avatar-edit{cursor:pointer;-webkit-tap-highlight-color:tr
 .verified-badge{display:inline-block;vertical-align:middle;filter:drop-shadow(0 0 5px rgba(232,54,79,.55));flex-shrink:0}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 
+.bell-btn{position:relative;width:42px;height:42px;border-radius:50%;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.09);font-size:19px;display:grid;place-items:center}
+.bell-count{position:absolute;top:-4px;right:-4px;min-width:19px;height:19px;padding:0 5px;border-radius:99px;background:var(--grad);color:#fff;font-size:11px;font-weight:800;display:grid;place-items:center;box-shadow:var(--glow)}
+.notif-row{display:flex;gap:13px;align-items:flex-start;width:100%;text-align:left;padding:14px 18px;border-bottom:1px solid rgba(255,255,255,.05)}
+.notif-row:hover{background:rgba(255,255,255,.035)}
+.notif-row .grow{flex:1;min-width:0}
+.notif-text{font-size:14.5px;line-height:1.45}
+.notif-snippet{color:var(--muted);font-size:13.5px;line-height:1.4;margin-top:3px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.notif-icon{font-size:17px;flex-shrink:0;margin-top:2px}
+.notif-dot{width:9px;height:9px;border-radius:50%;background:var(--red);flex-shrink:0;margin-top:8px;box-shadow:0 0 8px rgba(232,54,79,.8)}
+.back-btn{font-size:15px;font-weight:700;color:#ff8fa3;padding:8px 4px}
 .pwa-hint{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom,0px));width:min(448px,calc(100% - 24px));z-index:60;background:rgba(20,16,30,.94);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border:1px solid rgba(255,255,255,.14);border-radius:18px;padding:14px 16px;box-shadow:0 18px 44px rgba(0,0,0,.55);display:flex;gap:12px;align-items:center;animation:rise .45s ease both}
 .pwa-hint img{width:46px;height:46px;border-radius:12px;flex-shrink:0}
 .pwa-hint .t{font-weight:800;font-size:15px}
@@ -342,8 +352,10 @@ var sb = {
   }
 };
 /* Polling safety net so messages/feed still update if realtime drops. */
+var pollTick = 0;
 setInterval(function(){
   if (!state.me) return;
+  if (++pollTick % 5 === 0) loadNotifications();
   if (state.tab === "chats" && state.activeConv){
     sb.from("messages").select("*").eq("conversation_id", state.activeConv.id)
       .order("created_at", { ascending: true }).limit(200)
@@ -370,7 +382,8 @@ var state = {
   activeConv: null, messages: [],
   counts: { posts: 0, followers: 0, following: 0 },
   editing: false, profileSaved: false, editError: "",
-  composerImage: null, composerBusy: false, composerText: "", composerHint: "", avatarBusy: false, avatarError: ""
+  composerImage: null, composerBusy: false, composerText: "", composerHint: "", avatarBusy: false, avatarError: "",
+  notifications: [], notifUnread: 0, notifLoading: false, notifError: "", notifSeenBefore: null
 };
 var feedChannel = null, msgChannel = null, badgeSeq = 0;
 
@@ -463,7 +476,8 @@ function render(){
   if (!state.session){ app.innerHTML = authHtml(); return; }
   if (!state.me){ app.innerHTML = authHtml(); return; }
   if (state.tab === "chats" && state.activeConv){ app.innerHTML = conversationHtml() + navHtml(); scrollMessages(); return; }
-  var body = state.tab === "feed" ? feedHtml()
+  var body = state.tab === "alerts" ? alertsHtml()
+    : state.tab === "feed" ? feedHtml()
     : state.tab === "chats" ? chatsHtml()
     : state.tab === "calls" ? callsHtml()
     : state.tab === "people" ? peopleHtml()
@@ -601,7 +615,10 @@ function suggestedHtml(){
     + (state.berryFollowing ? "Following ✓" : state.berryBusy ? "Following…" : "Follow") + '</button></section>';
 }
 function feedHtml(){
-  var h = '<div class="topbar"><h1><span class="lets">Link</span><span class="chat">up</span></h1><span class="post-meta">Feed</span></div>'
+  var h = '<div class="topbar"><h1><span class="lets">Link</span><span class="chat">up</span></h1>'
+    + '<button class="bell-btn" data-action="open-alerts" aria-label="Notifications">🔔'
+    + (state.notifUnread ? '<span class="bell-count">'+(state.notifUnread > 9 ? "9+" : state.notifUnread)+'</span>' : '')
+    + '</button></div>'
     + suggestedHtml()
     + '<div class="composer"><textarea id="composer" placeholder="What\'s happening, '+displayName(state.me)+'?" maxlength="2000">'+esc(state.composerText)+'</textarea>'
     + (state.composerImage ? '<div class="composer-preview"><img src="'+esc(state.composerImage)+'" alt="Picture to post">'
@@ -674,6 +691,83 @@ async function loadBerrySuggestion(){
     .eq("follower_id", state.me.id).eq("following_id", res.data.id).maybeSingle();
   state.berry = res.data; state.berryFollowing = !!f.data;
   if (state.tab === "feed") render();
+}
+/* ---------- Notifications ----------
+   Real events only: likes and comments on your posts, and new
+   followers — read live from the database. "Seen" is remembered
+   on this device so the bell badge clears once you look. */
+function notifSeenKey(){ return "linkup_notif_seen:" + state.me.id; }
+async function loadNotifications(){
+  if (!state.me) return false;
+  state.notifLoading = true;
+  var mine = await sb.from("posts").select("id,body").eq("author_id", state.me.id)
+    .order("created_at", { ascending: false }).limit(50);
+  if (mine.error){ state.notifLoading = false; state.notifError = "Could not load notifications — check your connection and try again."; if (state.tab === "alerts") render(); return false; }
+  var myPosts = {}; (mine.data || []).forEach(function(r){ myPosts[r.id] = r.body; });
+  var ids = Object.keys(myPosts);
+  var jobs = [sb.from("follows").select("follower_id,created_at").eq("following_id", state.me.id)
+    .order("created_at", { ascending: false }).limit(30)];
+  if (ids.length){
+    jobs.push(sb.from("post_likes").select("post_id,user_id,created_at").in("post_id", ids)
+      .neq("user_id", state.me.id).order("created_at", { ascending: false }).limit(30));
+    jobs.push(sb.from("post_comments").select("post_id,author_id,body,created_at").in("post_id", ids)
+      .neq("author_id", state.me.id).order("created_at", { ascending: false }).limit(30));
+  }
+  var res = await Promise.all(jobs);
+  var follows = res[0].data || [], likes = ids.length ? (res[1].data || []) : [],
+      comments = ids.length ? (res[2].data || []) : [];
+  var actorIds = {};
+  follows.forEach(function(r){ actorIds[r.follower_id] = 1; });
+  likes.forEach(function(r){ actorIds[r.user_id] = 1; });
+  comments.forEach(function(r){ actorIds[r.author_id] = 1; });
+  var actors = {};
+  var actorList = Object.keys(actorIds);
+  if (actorList.length){
+    var profs = await sb.from("profiles")
+      .select("id,username,display_name,avatar_url,is_verified,badge_color").in("id", actorList);
+    (profs.data || []).forEach(function(r){ actors[r.id] = r; });
+  }
+  function snippet(t){ t = String(t || ""); return t.length > 90 ? t.slice(0, 90) + "…" : t; }
+  var events = [];
+  likes.forEach(function(r){ if (actors[r.user_id]) events.push({ kind: "like", icon: "♥", actor: actors[r.user_id],
+    at: r.created_at, postId: r.post_id, text: "liked your post", snippet: snippet(myPosts[r.post_id]) }); });
+  comments.forEach(function(r){ if (actors[r.author_id]) events.push({ kind: "comment", icon: "💬", actor: actors[r.author_id],
+    at: r.created_at, postId: r.post_id, text: "commented on your post", snippet: snippet(r.body) }); });
+  follows.forEach(function(r){ if (actors[r.follower_id]) events.push({ kind: "follow", icon: "👥", actor: actors[r.follower_id],
+    at: r.created_at, postId: null, text: "started following you", snippet: "" }); });
+  events.sort(function(a, b){ return new Date(b.at) - new Date(a.at); });
+  state.notifications = events.slice(0, 50);
+  var seenAt = safeStorage.getItem(notifSeenKey());
+  var unread = state.notifications.filter(function(e){ return !seenAt || new Date(e.at) > new Date(seenAt); }).length;
+  var changed = unread !== state.notifUnread;
+  state.notifUnread = unread; state.notifLoading = false; state.notifError = "";
+  if (state.tab === "alerts") render();
+  else if (changed && state.tab === "feed" && !state.composerText && !state.composerImage) render();
+  return true;
+}
+function alertsHtml(){
+  var h = '<div class="topbar"><button class="back-btn" data-action="back-feed">‹ Feed</button><h1>Notifications</h1><span></span></div>';
+  if (state.notifError) h += '<p class="note">' + esc(state.notifError) + '</p>';
+  if (state.notifLoading && !state.notifications.length) h += '<p class="empty loading-state">Loading notifications…</p>';
+  else if (!state.notifications.length) h += '<p class="empty">Nothing yet 🔔<br>When someone likes or comments on your post, or follows you, it shows up here.</p>';
+  h += state.notifications.map(function(e){
+    var isNew = !state.notifSeenBefore || new Date(e.at) > new Date(state.notifSeenBefore);
+    return '<button class="notif-row" data-action="notif-open" data-kind="'+e.kind+'" data-id="'+(e.postId || e.actor.id)+'">'
+      + avatarHtml(e.actor)
+      + '<span class="grow"><span class="notif-text"><b>'+displayName(e.actor)+'</b>'+badge(e.actor,14)+' '+esc(e.text)
+      + ' <span class="post-meta">· '+timeAgo(e.at)+'</span></span>'
+      + (e.snippet ? '<span class="notif-snippet">“'+esc(e.snippet)+'”</span>' : '')
+      + '</span><span class="notif-icon">'+e.icon+'</span>'
+      + (isNew ? '<span class="notif-dot" aria-label="New"></span>' : '')
+      + '</button>';
+  }).join("");
+  return h;
+}
+async function openAlerts(){
+  state.notifSeenBefore = safeStorage.getItem(notifSeenKey());
+  state.tab = "alerts"; render();
+  var ok = await loadNotifications();
+  if (ok){ safeStorage.setItem(notifSeenKey(), new Date().toISOString()); state.notifUnread = 0; }
 }
 async function createPost(){
   var body = (val("composer") || state.composerText || "").trim(), image = state.composerImage;
@@ -1012,7 +1106,7 @@ async function saveProfile(){
 /* ---------- App flow ---------- */
 function enterApp(){
   state.tab = "feed"; /* Feed first, like Instagram */
-  loadBerrySuggestion(); loadFeed();
+  loadBerrySuggestion(); loadFeed(); loadNotifications();
   if (feedChannel) sb.removeChannel(feedChannel);
   feedChannel = sb.channel("feed-live")
     .on("postgres_changes", { event: "*", schema: "public", table: "posts" }, function(){ loadFeed(); })
@@ -1023,7 +1117,7 @@ function switchTab(tab){
   state.tab = tab; state.profileSaved = false;
   if (tab !== "chats") state.activeConv = null;
   render();
-  if (tab === "feed"){ loadBerrySuggestion(); loadFeed(); }
+  if (tab === "feed"){ loadBerrySuggestion(); loadFeed(); loadNotifications(); }
   if (tab === "chats" && !state.activeConv) loadConversations().then(render);
   if (tab === "people") loadPeople(state.peopleSearch);
   if (tab === "profile") loadCounts();
@@ -1039,6 +1133,13 @@ app.addEventListener("click", function(e){
   else if (action === "attach-post-image"){ var pi = document.getElementById("post-image-input"); if (pi) pi.click(); }
   else if (action === "remove-post-image"){ state.composerImage = null; render(); }
   else if (action === "change-avatar"){ var ai = document.getElementById("avatar-input"); if (ai) ai.click(); }
+  else if (action === "open-alerts") openAlerts();
+  else if (action === "back-feed") switchTab("feed");
+  else if (action === "notif-open"){
+    var kind = btn.getAttribute("data-kind");
+    if (kind === "follow") switchTab("people");
+    else { state.openComments = null; switchTab("feed"); showComments(id); }
+  }
   else if (action === "like") toggleLike(id);
   else if (action === "comments") showComments(id);
   else if (action === "add-comment") addComment(id);
