@@ -21,3 +21,4 @@ Open `index.html` in any browser. No build step required.
 4. For Google search: add that URL in Google Search Console and submit `sitemap.xml`.
 
 Also deployable as-is to Netlify, Vercel, or Cloudflare Pages. If a custom domain is connected later, update the canonical/OG URLs in `index.html`, `robots.txt`, and `sitemap.xml`.
+deploy 2026-12-19T10:48:31Z
