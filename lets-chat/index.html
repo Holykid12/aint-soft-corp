@@ -129,6 +129,18 @@ label.lbl{display:block;text-align:left;font-size:13px;font-weight:650;color:var
 .suggested-bio{margin-top:7px;font-size:14px;line-height:1.55;color:#d8d8e0;word-break:break-word}
 .suggested-follow{width:100%;margin-top:16px;padding:13px;font-size:15px}
 .note{color:var(--muted);font-size:12.5px;line-height:1.55;padding:0 18px 12px}
+.avatar{overflow:hidden}
+.avatar img{width:100%;height:100%;object-fit:cover;display:block}
+.avatar.sm{width:28px;height:28px;font-size:12px}
+.avatar-wrap{position:relative;display:inline-block}
+.avatar-edit{position:absolute;right:-2px;bottom:-2px;width:32px;height:32px;border-radius:50%;background:var(--grad);color:#fff;font-size:15px;display:grid;place-items:center;box-shadow:var(--glow);border:2px solid #0b0b12}
+.attach-btn{display:flex;align-items:center;gap:7px;color:#ff8fa3;font-weight:700;font-size:14px;padding:8px 12px;border-radius:999px;background:rgba(232,54,79,.12)}
+.composer-preview{position:relative;margin:10px 0 4px}
+.composer-preview img{width:100%;max-height:340px;object-fit:cover;border-radius:16px;display:block}
+.preview-remove{position:absolute;top:8px;right:8px;width:32px;height:32px;border-radius:50%;background:rgba(0,0,0,.65);color:#fff;font-size:18px;display:grid;place-items:center}
+.post-img{width:100%;max-height:520px;object-fit:cover;border-radius:16px;display:block;margin-top:11px}
+.comment{display:flex;gap:9px;align-items:flex-start}
+.comment .grow{flex:1;min-width:0}
 .verified-badge{display:inline-block;vertical-align:middle;filter:drop-shadow(0 0 5px rgba(232,54,79,.55));flex-shrink:0}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
@@ -320,7 +332,7 @@ setInterval(function(){
       });
   } else if (state.tab === "feed"){
     var c = document.getElementById("composer");
-    if (!c || !c.value) loadFeed();
+    if ((!c || !c.value) && !state.composerImage) loadFeed();
   }
 }, 6000);
 
@@ -335,7 +347,8 @@ var state = {
   conversations: [], localConvs: [], chatsLoading: true, chatsError: "", chatSearch: "", chatPeople: [],
   activeConv: null, messages: [],
   counts: { posts: 0, followers: 0, following: 0 },
-  editing: false, profileSaved: false, editError: ""
+  editing: false, profileSaved: false, editError: "",
+  composerImage: null, composerBusy: false, avatarBusy: false, avatarError: ""
 };
 var feedChannel = null, msgChannel = null, badgeSeq = 0;
 
@@ -343,6 +356,52 @@ function esc(s){ return String(s == null ? "" : s).replace(/[&<>"']/g, function(
   return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
 function isBerry(p){ return !!p && String(p.username || "").toLowerCase() === BERRY_USERNAME; }
 function initials(p){ var n = (p && (p.display_name || p.username)) || "?"; return esc(n.trim().slice(0,1).toUpperCase()); }
+function safeImgUrl(u){ return (typeof u === "string" && (/^data:image\/(jpeg|png|webp);base64,/.test(u) || /^https:\/\//.test(u))) ? u : null; }
+function avatarHtml(p, cls){
+  var url = p && safeImgUrl(p.avatar_url);
+  return '<div class="avatar'+(cls ? " "+cls : "")+'">' + (url ? '<img src="'+esc(url)+'" alt="">' : initials(p)) + '</div>';
+}
+/* Compress an image file client-side to a JPEG data URL. */
+function compressImage(file, maxDim, square){
+  return new Promise(function(resolve, reject){
+    if (!file || !/^image\//.test(file.type || "")) { reject(new Error("That file is not a picture.")); return; }
+    var url = URL.createObjectURL(file), img = new Image();
+    img.onload = function(){
+      try {
+        var w = img.naturalWidth, h = img.naturalHeight, sx = 0, sy = 0, sw = w, sh = h;
+        if (square){ var side = Math.min(w,h); sx = (w-side)/2; sy = (h-side)/2; sw = sh = side; }
+        var scale = Math.min(1, maxDim / Math.max(sw, sh));
+        var cw = Math.max(1, Math.round(sw*scale)), ch = Math.max(1, Math.round(sh*scale));
+        var canvas = document.createElement("canvas"); canvas.width = cw; canvas.height = ch;
+        canvas.getContext("2d").drawImage(img, sx, sy, sw, sh, 0, 0, cw, ch);
+        URL.revokeObjectURL(url);
+        var q = 0.85, out = canvas.toDataURL("image/jpeg", q);
+        while (out.length > 420000 && q > 0.45){ q -= 0.12; out = canvas.toDataURL("image/jpeg", q); }
+        resolve(out);
+      } catch(e){ URL.revokeObjectURL(url); reject(new Error("Could not read that picture. Try another one.")); }
+    };
+    img.onerror = function(){ URL.revokeObjectURL(url); reject(new Error("Could not read that picture. Try another one.")); };
+    img.src = url;
+  });
+}
+/* Post pictures: server column posts.image_url does not exist yet, so
+   pictures are also kept on this device keyed by post id. Once the
+   column is added, inserts save server-side automatically. */
+var POST_IMG_KEY = "letschat_post_images";
+function localPostImages(){ try { return JSON.parse(safeStorage.getItem(POST_IMG_KEY) || "{}"); } catch(e){ return {}; } }
+function saveLocalPostImage(id, dataUrl){
+  var map = localPostImages(); map[id] = dataUrl;
+  try { safeStorage.setItem(POST_IMG_KEY, JSON.stringify(map)); return true; }
+  catch(e){
+    var keys = Object.keys(map);
+    while (keys.length > 1){
+      delete map[keys.shift()];
+      try { safeStorage.setItem(POST_IMG_KEY, JSON.stringify(map)); return true; } catch(e2){}
+    }
+    return false;
+  }
+}
+function postImageUrl(post){ return safeImgUrl(post.image_url) || safeImgUrl(localPostImages()[post.id]); }
 function displayName(p){ return esc((p && (p.display_name || p.username)) || "Chat"); }
 function timeAgo(iso){ var s = Math.floor((Date.now() - new Date(iso).getTime())/1000);
   if (s < 60) return "now"; if (s < 3600) return Math.floor(s/60) + "m";
@@ -495,6 +554,10 @@ async function restoreTestSession(){
     display_name: sess.display_name || sess.username, bio: "",
     is_verified: sess.username === BERRY_USERNAME };
   if (sess.username === BERRY_USERNAME) state.me.display_name = "BHERRY";
+  if (!state.me.avatar_url){
+    var localAv = safeStorage.getItem("letschat_local_avatar:" + sess.username);
+    if (localAv) state.me.avatar_url = localAv;
+  }
   state.loading = false; render(); enterApp();
 }
 
@@ -506,7 +569,7 @@ function suggestedHtml(){
   return '<section class="suggested-card" aria-label="Suggested for you">'
     + '<button class="suggested-dismiss" data-action="dismiss-berry" aria-label="Dismiss suggestion">×</button>'
     + '<div class="suggested-label">Suggested for you</div>'
-    + '<div class="suggested-row"><div class="avatar lg suggested-avatar">'+initials(b)+'</div>'
+    + '<div class="suggested-row">'+avatarHtml(b,"lg suggested-avatar")
     + '<div class="grow"><div class="post-name suggested-name">'+displayName(b)+badge(b,19)+'</div>'
     + '<div class="post-meta">@'+esc(b.username)+'</div>'
     + (b.bio ? '<p class="suggested-bio">'+esc(b.bio)+'</p>' : '')
@@ -519,24 +582,30 @@ function feedHtml(){
   var h = '<div class="topbar"><h1><span class="lets">Lets</span> <span class="chat">Chat</span></h1><span class="post-meta">Feed</span></div>'
     + suggestedHtml()
     + '<div class="composer"><textarea id="composer" placeholder="What\'s happening, '+displayName(state.me)+'?" maxlength="2000"></textarea>'
-    + '<div class="composer-row"><span class="post-meta" id="composer-count">0/2000</span>'
-    + '<button class="post-btn" id="post-btn" data-action="create-post" disabled>Post</button></div></div>';
+    + (state.composerImage ? '<div class="composer-preview"><img src="'+esc(state.composerImage)+'" alt="Picture to post">'
+        + '<button class="preview-remove" data-action="remove-post-image" aria-label="Remove picture">×</button></div>' : '')
+    + '<div class="composer-row"><button class="attach-btn" data-action="attach-post-image">📷 Picture</button>'
+    + '<span class="post-meta" id="composer-count">0/2000</span>'
+    + '<button class="post-btn" id="post-btn" data-action="create-post" '+((state.composerImage && !state.composerBusy) ? "" : "disabled")+'>'+(state.composerBusy ? "Posting…" : "Post")+'</button></div>'
+    + '<input type="file" id="post-image-input" accept="image/*" hidden></div>';
   if (state.feedError) h += '<p class="note">' + esc(state.feedError) + '</p>';
   if (state.feedLoading) h += '<p class="empty loading-state">Loading feed…</p>';
   else if (!state.posts.length) h += '<p class="empty">No posts yet.<br>Be the first — write something above and tap Post.</p>';
   h += state.posts.map(function(post){
     var a = post.author || {};
-    var s = '<article class="post"><div class="post-head"><div class="avatar">'+initials(a)+'</div><div>'
+    var img = postImageUrl(post);
+    var s = '<article class="post"><div class="post-head">'+avatarHtml(a)+'<div>'
       + '<div class="post-name">'+displayName(a)+badge(a)+'</div>'
       + '<div class="post-meta">@'+esc(a.username||"")+' · '+timeAgo(post.created_at)+'</div></div></div>'
-      + '<p class="post-body">'+esc(post.body)+'</p>'
+      + ((post.body && !(img && post.body === "📷")) ? '<p class="post-body">'+esc(post.body)+'</p>' : '')
+      + (img ? '<img class="post-img" src="'+esc(img)+'" alt="Post picture" loading="lazy">' : '')
       + '<div class="post-actions">'
       + '<button class="'+(post.liked_by_me?"liked":"")+'" data-action="like" data-id="'+post.id+'">'+(post.liked_by_me?"♥":"♡")+' '+post.like_count+'</button>'
       + '<button data-action="comments" data-id="'+post.id+'">💬 '+post.comment_count+'</button>'
       + '</div>';
     if (state.openComments === post.id){
       s += '<div class="comments">' + (state.comments[post.id] || []).map(function(c){
-        return '<p class="comment"><b>'+displayName(c.author)+badge(c.author,14)+'</b>'+esc(c.body)+'</p>';
+        return '<div class="comment">'+avatarHtml(c.author,"sm")+'<p class="grow"><b>'+displayName(c.author)+badge(c.author,14)+'</b>'+esc(c.body)+'</p></div>';
       }).join("")
       + '<div class="comment-form"><input id="comment-input" placeholder="Write a comment…" maxlength="1000">'
       + '<button class="send-btn" data-action="add-comment" data-id="'+post.id+'">Send</button></div></div>';
@@ -558,6 +627,7 @@ async function loadFeed(){
     ]);
     likes = both[0].data || []; commentRows = both[1].data || [];
   }
+  var prevLocal = state.posts.filter(function(x){ return String(x.id).indexOf("local-") === 0; });
   state.posts = rows.map(function(r){
     return Object.assign({}, r, {
       like_count: likes.filter(function(x){ return x.post_id === r.id; }).length,
@@ -566,10 +636,9 @@ async function loadFeed(){
     });
   });
   /* Keep device-local test posts across refreshes. */
-  var localPosts = state.posts.filter(function(x){ return String(x.id).indexOf("local-") === 0; });
-  state.posts = localPosts.concat(state.posts);
+  state.posts = prevLocal.concat(state.posts);
   state.feedLoading = false;
-  if (state.tab === "feed" && !document.getElementById("composer")?.value) render();
+  if (state.tab === "feed" && !document.getElementById("composer")?.value && !state.composerImage) render();
   else if (state.tab === "feed" && state.posts.length) { /* keep typing; refresh on next visit */ }
 }
 async function loadBerrySuggestion(){
@@ -584,16 +653,52 @@ async function loadBerrySuggestion(){
   if (state.tab === "feed") render();
 }
 async function createPost(){
-  var body = val("composer").trim(); if (!body) return;
-  var res = await sb.from("posts").insert({ author_id: state.me.id, body: body });
+  var body = val("composer").trim(), image = state.composerImage;
+  if ((!body && !image) || state.composerBusy) return;
+  state.composerBusy = true; render();
+  var row = { author_id: state.me.id, body: body || "📷" };
+  var res = image
+    ? await sb.from("posts").insert(Object.assign({}, row, { image_url: image })).select().single()
+    : await sb.from("posts").insert(row).select().single();
+  var imageLocalOnly = false;
+  if (res.error && image && /image_url|column|schema cache/i.test(res.error.message || "")){
+    /* posts.image_url column not added yet: save the post, keep the
+       picture on this device, and say so plainly. */
+    res = await sb.from("posts").insert(row).select().single();
+    imageLocalOnly = !res.error;
+  }
+  state.composerBusy = false; state.composerImage = null;
   if (res.error){
-    /* Test-mode fallback: keep the post on this device. */
-    state.posts.unshift({ id: "local-" + Date.now(), author_id: state.me.id, author: state.me,
-      body: body, created_at: new Date().toISOString(), like_count: 0, comment_count: 0, liked_by_me: false });
+    var localId = "local-" + Date.now();
+    if (image) saveLocalPostImage(localId, image);
+    state.posts.unshift({ id: localId, author_id: state.me.id, author: state.me,
+      body: body || "📷", created_at: new Date().toISOString(), like_count: 0, comment_count: 0, liked_by_me: false });
     state.feedError = friendlyAuthError(res.error.message, "posts save on this device until database permissions are opened");
     render(); return;
   }
-  state.feedError = ""; await loadFeed(); render();
+  if (image && imageLocalOnly && res.data){
+    var saved = saveLocalPostImage(res.data.id, image);
+    state.feedError = saved
+      ? "Picture posted — for now it shows on this device only, until the picture column is added to the database."
+      : "Post saved, but this device has no room to keep the picture. Free some space and post it again.";
+  } else state.feedError = "";
+  await loadFeed(); render();
+}
+async function changeAvatar(file){
+  if (!file || state.avatarBusy) return;
+  state.avatarBusy = true; state.avatarError = ""; render();
+  var dataUrl;
+  try { dataUrl = await compressImage(file, 512, true); }
+  catch(e){ state.avatarBusy = false; state.avatarError = e.message; render(); return; }
+  var res = await sb.from("profiles").update({ avatar_url: dataUrl }).eq("id", state.me.id).select().single();
+  state.avatarBusy = false;
+  if (res.error || !res.data){
+    state.me = Object.assign({}, state.me, { avatar_url: dataUrl });
+    safeStorage.setItem("letschat_local_avatar:" + state.me.username, dataUrl);
+    state.avatarError = "Profile picture set on this device — it could not save to the server yet. Try again later.";
+    render(); return;
+  }
+  state.me = res.data; state.profileSaved = true; render();
 }
 async function toggleLike(id){
   var post = state.posts.find(function(p){ return p.id === id; }); if (!post) return;
@@ -636,7 +741,7 @@ function peopleHtml(){
   else if (!state.people.length) h += '<p class="empty">Nobody here yet.<br>Invite friends to create an account, then they will show up here.</p>';
   h += state.people.map(function(p){
     var following = !!state.peopleFollowing[p.id];
-    return '<div class="person-row"><div class="avatar">'+initials(p)+'</div>'
+    return '<div class="person-row">'+avatarHtml(p)
       + '<div class="grow"><div class="chat-name">'+displayName(p)+badge(p) + '</div>'
       + '<div class="chat-last">@'+esc(p.username)+(p.bio ? ' · '+esc(p.bio) : '')+'</div></div>'
       + '<button class="msg-small" data-action="message-person" data-id="'+p.id+'">Message</button>'
@@ -735,7 +840,7 @@ function chatsHtml(){
   var h = '<div class="topbar"><h1><span class="lets">Lets</span> <span class="chat">Chat</span></h1></div>'
     + '<input class="search" id="chat-search" placeholder="Search people to message…" value="'+esc(state.chatSearch)+'">';
   h += state.chatPeople.map(function(p){
-    return '<button class="chat-row" data-action="open-with" data-id="'+p.id+'"><div class="avatar">'+initials(p)+'</div>'
+    return '<button class="chat-row" data-action="open-with" data-id="'+p.id+'">'+avatarHtml(p)
       + '<div class="grow"><div class="chat-name">'+displayName(p)+badge(p)+'</div>'
       + '<div class="chat-last">@'+esc(p.username)+' — tap to message</div></div></button>';
   }).join("");
@@ -744,7 +849,7 @@ function chatsHtml(){
   if (state.chatsLoading) h += '<p class="empty loading-state">Loading chats…</p>';
   else if (!state.conversations.length) h += '<p class="empty">No conversations yet.<br>Search a username above to start your first chat.</p>';
   h += state.conversations.map(function(c){
-    return '<button class="chat-row" data-action="open-conv" data-id="'+c.id+'"><div class="avatar">'+initials(c.other)+'</div>'
+    return '<button class="chat-row" data-action="open-conv" data-id="'+c.id+'">'+avatarHtml(c.other)
       + '<div class="grow"><div class="chat-name">'+displayName(c.other)+badge(c.other)+'</div>'
       + '<div class="chat-last">'+esc(c.last_message || "Say hello 👋")+'</div></div>'
       + '<span class="chat-time">'+(c.last_at ? timeAgo(c.last_at) : "")+'</span></button>';
@@ -755,7 +860,7 @@ function conversationHtml(){
   var c = state.activeConv;
   var h = '<div class="conv-wrap"><div class="conv-head">'
     + '<button class="back" data-action="back-chats" aria-label="Back">‹</button>'
-    + '<div class="avatar">'+initials(c.other)+'</div><div>'
+    + avatarHtml(c.other)+'<div>'
     + '<div class="chat-name">'+displayName(c.other)+badge(c.other)+'</div>'
     + '<div class="post-meta">@'+esc((c.other && c.other.username) || "")+'</div></div></div>'
     + '<div class="messages" id="messages">';
@@ -832,7 +937,10 @@ function callsHtml(){
 }
 function profileHtml(){
   var me = state.me;
-  var h = '<div class="profile-head"><div class="avatar lg">'+initials(me)+'</div>'
+  var h = '<div class="profile-head"><div class="avatar-wrap">'+avatarHtml(me,"lg")
+    + '<button class="avatar-edit" data-action="change-avatar" aria-label="Change profile picture">'+(state.avatarBusy ? "…" : "📷")+'</button></div>'
+    + '<input type="file" id="avatar-input" accept="image/*" hidden>'
+    + (state.avatarError ? '<p class="err">'+esc(state.avatarError)+'</p>' : '')
     + '<h2>'+displayName(me)+badge(me,22)+'</h2>'
     + '<div class="handle">@'+esc(me.username)+'</div>'
     + (me.bio ? '<p class="bio">'+esc(me.bio)+'</p>' : '')
@@ -840,7 +948,8 @@ function profileHtml(){
     + '<div><b>'+state.counts.followers+'</b><span>Followers</span></div>'
     + '<div><b>'+state.counts.following+'</b><span>Following</span></div></div></div>';
   if (state.editing){
-    h += '<div class="pad"><label class="lbl">Display name</label>'
+    h += '<div class="pad"><button class="btn btn-ghost" data-action="change-avatar">'+(state.avatarBusy ? "Saving picture…" : "📷 Change profile picture")+'</button>'
+      + '<label class="lbl">Display name</label>'
       + '<input class="field" id="edit-name" maxlength="60" value="'+esc(me.display_name || "")+'">'
       + '<label class="lbl">Bio</label>'
       + '<textarea class="field" id="edit-bio" rows="3" maxlength="300">'+esc(me.bio || "")+'</textarea>'
@@ -905,6 +1014,9 @@ app.addEventListener("click", function(e){
   else if (action === "logout") logoutTest();
   else if (action === "tab") switchTab(btn.getAttribute("data-tab"));
   else if (action === "create-post") createPost();
+  else if (action === "attach-post-image"){ var pi = document.getElementById("post-image-input"); if (pi) pi.click(); }
+  else if (action === "remove-post-image"){ state.composerImage = null; render(); }
+  else if (action === "change-avatar"){ var ai = document.getElementById("avatar-input"); if (ai) ai.click(); }
   else if (action === "like") toggleLike(id);
   else if (action === "comments") showComments(id);
   else if (action === "add-comment") addComment(id);
@@ -939,7 +1051,7 @@ app.addEventListener("input", function(e){
   if (e.target.id === "composer"){
     var c = document.getElementById("composer-count"), b = document.getElementById("post-btn");
     if (c) c.textContent = e.target.value.length + "/2000";
-    if (b) b.disabled = !e.target.value.trim();
+    if (b) b.disabled = !(e.target.value.trim() || state.composerImage) || state.composerBusy;
   }
   if (e.target.id === "people-search"){ state.peopleSearch = e.target.value; loadPeople(e.target.value); }
   if (e.target.id === "chat-search"){
@@ -957,6 +1069,19 @@ function refocus(id){
   var el = document.getElementById(id);
   if (el && document.activeElement !== el){ el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
 }
+app.addEventListener("change", async function(e){
+  if (e.target.id === "post-image-input" && e.target.files && e.target.files[0]){
+    var draft = val("composer");
+    try {
+      state.composerImage = await compressImage(e.target.files[0], 1280, false);
+      state.feedError = "";
+    } catch(err){ state.feedError = err.message; }
+    render();
+    var c = document.getElementById("composer");
+    if (c){ c.value = draft; var b = document.getElementById("post-btn"); if (b) b.disabled = !(draft.trim() || state.composerImage); }
+  }
+  if (e.target.id === "avatar-input" && e.target.files && e.target.files[0]) changeAvatar(e.target.files[0]);
+});
 app.addEventListener("keydown", function(e){
   if (e.key !== "Enter") return;
   if (e.target.id === "f-email" || e.target.id === "f-username") enterTestMode();
