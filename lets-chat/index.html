@@ -165,6 +165,16 @@ label.attach-btn,label.avatar-edit{cursor:pointer;-webkit-tap-highlight-color:tr
 .notif-icon{font-size:17px;flex-shrink:0;margin-top:2px}
 .notif-dot{width:9px;height:9px;border-radius:50%;background:var(--red);flex-shrink:0;margin-top:8px;box-shadow:0 0 8px rgba(232,54,79,.8)}
 .back-btn{font-size:15px;font-weight:700;color:#ff8fa3;padding:8px 4px}
+.top-actions{display:flex;gap:9px;align-items:center}
+.hashlink{color:#ff8fa3;font-weight:700;padding:0;min-height:0;display:inline}
+.hashlink:active{transform:none;opacity:.7}
+.explore-title{font-size:13px;font-weight:850;letter-spacing:.12em;text-transform:uppercase;color:#ff8fa3;padding:16px 18px 8px}
+.tag-chips{display:flex;flex-wrap:wrap;gap:9px;padding:4px 16px 10px}
+.tag-chip{background:linear-gradient(160deg,rgba(232,54,79,.2),rgba(123,47,247,.2));border:1px solid rgba(232,54,79,.45);color:#fff;font-weight:750;font-size:14.5px;padding:10px 16px;border-radius:999px}
+.tag-chip span{color:#ffb3c0;font-weight:650;font-size:12.5px;margin-left:5px}
+.explore-post{display:block;width:calc(100% - 32px);text-align:left;background:var(--card);border:1px solid rgba(255,255,255,.08);border-radius:var(--radius);padding:15px 17px;margin:0 16px 12px;box-shadow:var(--shadow)}
+.explore-post .post-body{margin-top:8px}
+.explore-thumb{width:100%;max-height:240px;object-fit:cover;border-radius:14px;display:block;margin-top:10px}
 .pwa-hint{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom,0px));width:min(448px,calc(100% - 24px));z-index:60;background:rgba(20,16,30,.94);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border:1px solid rgba(255,255,255,.14);border-radius:18px;padding:14px 16px;box-shadow:0 18px 44px rgba(0,0,0,.55);display:flex;gap:12px;align-items:center;animation:rise .45s ease both}
 .pwa-hint img{width:46px;height:46px;border-radius:12px;flex-shrink:0}
 .pwa-hint .t{font-weight:800;font-size:15px}
@@ -286,6 +296,7 @@ Query.prototype.eq = function(c,v){ this.params.push(c + "=eq." + encodeURICompo
 Query.prototype.neq = function(c,v){ this.params.push(c + "=neq." + encodeURIComponent(v)); return this; };
 Query.prototype.in = function(c,vals){ this.params.push(c + "=in.(" + vals.map(encodeURIComponent).join(",") + ")"); return this; };
 Query.prototype.or = function(expr){ this.params.push("or=(" + expr + ")"); return this; };
+Query.prototype.ilike = function(c,v){ this.params.push(c + "=ilike." + encodeURIComponent("*" + v + "*")); return this; };
 Query.prototype.order = function(c,opts){ this.params.push("order=" + c + "." + (opts && opts.ascending === false ? "desc" : "asc")); return this; };
 Query.prototype.limit = function(n){ this.params.push("limit=" + n); return this; };
 Query.prototype.single = function(){ this.singleMode = "single"; return this; };
@@ -383,7 +394,9 @@ var state = {
   counts: { posts: 0, followers: 0, following: 0 },
   editing: false, profileSaved: false, editError: "",
   composerImage: null, composerBusy: false, composerText: "", composerHint: "", avatarBusy: false, avatarError: "",
-  notifications: [], notifUnread: 0, notifLoading: false, notifError: "", notifSeenBefore: null
+  notifications: [], notifUnread: 0, notifLoading: false, notifError: "", notifSeenBefore: null,
+  exploreQuery: "", explorePeople: [], explorePosts: [], exploreLoading: false,
+  exploreError: "", exploreSearched: false, trendingTags: []
 };
 var feedChannel = null, msgChannel = null, badgeSeq = 0;
 
@@ -438,6 +451,12 @@ function saveLocalPostImage(id, dataUrl){
 }
 function postImageUrl(post){ return safeImgUrl(post.image_url) || safeImgUrl(localPostImages()[post.id]); }
 function displayName(p){ return esc((p && (p.display_name || p.username)) || "Chat"); }
+/* Post text with tappable #hashtags and @mentions (escaped first). */
+function richText(body){
+  return esc(body)
+    .replace(/#([A-Za-z_][A-Za-z0-9_]*)/g, '<button class="hashlink" data-action="tag-search" data-q="#$1">#$1</button>')
+    .replace(/@([A-Za-z0-9_]{3,24})/g, '<button class="hashlink" data-action="tag-search" data-q="@$1">@$1</button>');
+}
 function timeAgo(iso){ var s = Math.floor((Date.now() - new Date(iso).getTime())/1000);
   if (s < 60) return "now"; if (s < 3600) return Math.floor(s/60) + "m";
   if (s < 86400) return Math.floor(s/3600) + "h"; return Math.floor(s/86400) + "d"; }
@@ -476,7 +495,8 @@ function render(){
   if (!state.session){ app.innerHTML = authHtml(); return; }
   if (!state.me){ app.innerHTML = authHtml(); return; }
   if (state.tab === "chats" && state.activeConv){ app.innerHTML = conversationHtml() + navHtml(); scrollMessages(); return; }
-  var body = state.tab === "alerts" ? alertsHtml()
+  var body = state.tab === "explore" ? exploreHtml()
+    : state.tab === "alerts" ? alertsHtml()
     : state.tab === "feed" ? feedHtml()
     : state.tab === "chats" ? chatsHtml()
     : state.tab === "calls" ? callsHtml()
@@ -616,9 +636,11 @@ function suggestedHtml(){
 }
 function feedHtml(){
   var h = '<div class="topbar"><h1><span class="lets">Link</span><span class="chat">up</span></h1>'
+    + '<div class="top-actions">'
+    + '<button class="bell-btn" data-action="open-explore" aria-label="Explore and search">🔎</button>'
     + '<button class="bell-btn" data-action="open-alerts" aria-label="Notifications">🔔'
     + (state.notifUnread ? '<span class="bell-count">'+(state.notifUnread > 9 ? "9+" : state.notifUnread)+'</span>' : '')
-    + '</button></div>'
+    + '</button></div></div>'
     + suggestedHtml()
     + '<div class="composer"><textarea id="composer" placeholder="What\'s happening, '+displayName(state.me)+'?" maxlength="2000">'+esc(state.composerText)+'</textarea>'
     + (state.composerImage ? '<div class="composer-preview"><img src="'+esc(state.composerImage)+'" alt="Picture to post">'
@@ -637,7 +659,7 @@ function feedHtml(){
     var s = '<article class="post"><div class="post-head">'+avatarHtml(a)+'<div>'
       + '<div class="post-name">'+displayName(a)+badge(a)+'</div>'
       + '<div class="post-meta">@'+esc(a.username||"")+' · '+timeAgo(post.created_at)+'</div></div></div>'
-      + ((post.body && !(img && post.body === "📷")) ? '<p class="post-body">'+esc(post.body)+'</p>' : '')
+      + ((post.body && !(img && post.body === "📷")) ? '<p class="post-body">'+richText(post.body)+'</p>' : '')
       + (img ? '<img class="post-img" src="'+esc(img)+'" alt="Post picture" loading="lazy">' : '')
       + '<div class="post-actions">'
       + '<button class="'+(post.liked_by_me?"liked":"")+'" data-action="like" data-id="'+post.id+'">'+(post.liked_by_me?"♥":"♡")+' '+post.like_count+'</button>'
@@ -768,6 +790,141 @@ async function openAlerts(){
   state.tab = "alerts"; render();
   var ok = await loadNotifications();
   if (ok){ safeStorage.setItem(notifSeenKey(), new Date().toISOString()); state.notifUnread = 0; }
+}
+/* ---------- Explore: search + trending hashtags ----------
+   Real search over the database: people by name/@username and
+   posts by text (so #hashtags and @mentions are searchable).
+   Trending tags are counted from the latest real posts — no
+   invented numbers. */
+var exploreTimer = null, exploreSeq = 0;
+function exploreHtml(){
+  var h = '<div class="topbar"><button class="back-btn" data-action="back-feed">‹ Feed</button><h1>Explore 🔎</h1><span></span></div>'
+    + '<input class="search" id="explore-search" placeholder="Search people, posts, #hashtags…" value="'+esc(state.exploreQuery)+'" autocapitalize="none">';
+  if (state.exploreError) h += '<p class="note">' + esc(state.exploreError) + '</p>';
+  if (!state.exploreSearched && !state.exploreLoading){
+    h += '<div class="explore-title">Trending hashtags</div>';
+    if (state.trendingTags.length){
+      h += '<div class="tag-chips">' + state.trendingTags.map(function(t){
+        return '<button class="tag-chip" data-action="tag-search" data-q="#'+esc(t.tag)+'">#'+esc(t.tag)
+          + '<span>'+t.count+(t.count === 1 ? " post" : " posts")+'</span></button>';
+      }).join("") + '</div>';
+    } else {
+      h += '<p class="note">No hashtags yet. Post with a #hashtag and it will show up here, counted from real posts.</p>';
+    }
+    h += '<p class="note">Tip: tap any #hashtag or @mention in a post to explore it. Search a name to find people to follow or message.</p>';
+    return h;
+  }
+  if (state.exploreLoading) h += '<p class="empty loading-state">Searching…</p>';
+  if (state.explorePeople.length){
+    h += '<div class="explore-title">People</div>';
+    h += state.explorePeople.map(function(p){
+      var following = !!state.peopleFollowing[p.id];
+      var isMe = p.id === state.me.id;
+      return '<div class="person-row">'+avatarHtml(p)
+        + '<div class="grow"><div class="chat-name">'+displayName(p)+badge(p)+'</div>'
+        + '<div class="chat-last">@'+esc(p.username)+(p.bio ? ' · '+esc(p.bio) : '')+'</div></div>'
+        + (isMe ? '<span class="post-meta">You</span>'
+          : '<button class="msg-small" data-action="message-person" data-id="'+p.id+'">Message</button>'
+            + '<button class="follow-btn'+(following?" following":"")+'" data-action="follow-person" data-id="'+p.id+'">'
+            + (following ? "Following" : "Follow") + '</button>')
+        + '</div>';
+    }).join("");
+  }
+  if (state.explorePosts.length){
+    h += '<div class="explore-title">Posts</div>';
+    h += state.explorePosts.map(function(post){
+      var a = post.author || {}, img = postImageUrl(post);
+      return '<div class="explore-post" role="button" data-action="explore-open-post" data-id="'+post.id+'">'
+        + '<span class="post-head" style="margin-bottom:0">'+avatarHtml(a)
+        + '<span><span class="post-name">'+displayName(a)+badge(a)+'</span>'
+        + '<span class="post-meta" style="display:block">@'+esc(a.username||"")+' · '+timeAgo(post.created_at)
+        + ' · ♥ '+post.like_count+' · 💬 '+post.comment_count+'</span></span></span>'
+        + ((post.body && !(img && post.body === "📷")) ? '<span class="post-body" style="display:block">'+richText(post.body)+'</span>' : '')
+        + (img ? '<img class="explore-thumb" src="'+esc(img)+'" alt="Post picture" loading="lazy">' : '')
+        + '</div>';
+    }).join("");
+  }
+  if (!state.exploreLoading && state.exploreSearched
+      && !state.explorePeople.length && !state.explorePosts.length)
+    h += '<p class="empty">No results for “'+esc(state.exploreQuery)+'”.<br>Try a name, a word from a post, or a #hashtag.</p>';
+  return h;
+}
+async function loadTrending(){
+  var res = await sb.from("posts").select("body").order("created_at", { ascending: false }).limit(100);
+  if (res.error) return;
+  var counts = {};
+  (res.data || []).forEach(function(r){
+    var tags = String(r.body || "").match(/#[A-Za-z_][A-Za-z0-9_]*/g) || [];
+    var seen = {};
+    tags.forEach(function(t){ var k = t.slice(1).toLowerCase(); if (!seen[k]){ seen[k] = 1; counts[k] = (counts[k] || 0) + 1; } });
+  });
+  state.trendingTags = Object.keys(counts).map(function(k){ return { tag: k, count: counts[k] }; })
+    .sort(function(a, b){ return b.count - a.count || a.tag.localeCompare(b.tag); }).slice(0, 10);
+  if (state.tab === "explore" && !state.exploreSearched) render();
+}
+async function runExplore(q){
+  q = String(q || "").trim();
+  state.exploreQuery = q;
+  if (q.length < 2){
+    state.exploreSearched = false; state.explorePeople = []; state.explorePosts = [];
+    state.exploreLoading = false; state.exploreError = "";
+    if (state.tab === "explore"){ render(); refocus("explore-search"); }
+    return;
+  }
+  var seq = ++exploreSeq;
+  state.exploreLoading = true; state.exploreError = "";
+  if (state.tab === "explore"){ render(); refocus("explore-search"); }
+  var isTag = q.charAt(0) === "#";
+  var term = q.replace(/^[@#]/, "").replace(/[%_,()]/g, "").trim();
+  if (!term){ state.exploreLoading = false; return; }
+  var jobs = [
+    sb.from("posts").select("*, author:profiles!posts_author_id_fkey(*)").ilike("body", isTag ? "#" + term : term)
+      .order("created_at", { ascending: false }).limit(30),
+    sb.from("follows").select("following_id").eq("follower_id", state.me.id)
+  ];
+  if (!isTag) jobs.push(sb.from("profiles").select("*")
+    .or("username.ilike.%" + encodeURIComponent(term) + "%,display_name.ilike.%" + encodeURIComponent(term) + "%").limit(20));
+  var res = await Promise.all(jobs);
+  if (seq !== exploreSeq) return; /* a newer search superseded this one */
+  if (res[0].error && (!res[2] || res[2].error)){
+    state.exploreLoading = false; state.exploreSearched = true;
+    state.exploreError = "Search could not load — check your connection and try again.";
+    if (state.tab === "explore") render();
+    return;
+  }
+  var rows = res[0].data || [], ids = rows.map(function(r){ return r.id; });
+  var likes = [], commentRows = [];
+  if (ids.length){
+    var both = await Promise.all([
+      sb.from("post_likes").select("post_id,user_id").in("post_id", ids),
+      sb.from("post_comments").select("post_id").in("post_id", ids)
+    ]);
+    likes = both[0].data || []; commentRows = both[1].data || [];
+  }
+  if (seq !== exploreSeq) return;
+  state.explorePosts = rows.map(function(r){
+    return Object.assign({}, r, {
+      like_count: likes.filter(function(x){ return x.post_id === r.id; }).length,
+      comment_count: commentRows.filter(function(x){ return x.post_id === r.id; }).length,
+      liked_by_me: likes.some(function(x){ return x.post_id === r.id && x.user_id === state.me.id; })
+    });
+  });
+  state.explorePeople = (!isTag && res[2] && res[2].data) ? res[2].data : [];
+  state.explorePeople.sort(function(a, b){ return Number(isBerry(b)) - Number(isBerry(a)); });
+  (res[1].data || []).forEach(function(f){ state.peopleFollowing[f.following_id] = true; });
+  state.exploreLoading = false; state.exploreSearched = true;
+  if (state.tab === "explore"){ render(); refocus("explore-search"); }
+}
+function openExplore(q){
+  state.tab = "explore"; state.activeConv = null;
+  if (typeof q === "string" && q){
+    state.exploreQuery = q; render(); runExplore(q);
+  } else {
+    state.exploreQuery = ""; state.exploreSearched = false;
+    state.explorePeople = []; state.explorePosts = []; state.exploreError = "";
+    render(); loadTrending();
+    var el = document.getElementById("explore-search"); if (el) el.focus();
+  }
 }
 async function createPost(){
   var body = (val("composer") || state.composerText || "").trim(), image = state.composerImage;
@@ -1134,6 +1291,14 @@ app.addEventListener("click", function(e){
   else if (action === "remove-post-image"){ state.composerImage = null; render(); }
   else if (action === "change-avatar"){ var ai = document.getElementById("avatar-input"); if (ai) ai.click(); }
   else if (action === "open-alerts") openAlerts();
+  else if (action === "open-explore") openExplore();
+  else if (action === "tag-search") openExplore(btn.getAttribute("data-q") || "");
+  else if (action === "explore-open-post"){
+    var found = state.explorePosts.find(function(x){ return x.id === id; });
+    if (found && !state.posts.some(function(x){ return x.id === id; }))
+      state.posts = [found].concat(state.posts);
+    state.openComments = null; switchTab("feed"); showComments(id);
+  }
   else if (action === "back-feed") switchTab("feed");
   else if (action === "notif-open"){
     var kind = btn.getAttribute("data-kind");
@@ -1178,6 +1343,12 @@ app.addEventListener("input", function(e){
     if (state.composerHint){ state.composerHint = ""; var h = document.getElementById("composer-hint"); if (h) h.remove(); }
   }
   if (e.target.id === "people-search"){ state.peopleSearch = e.target.value; loadPeople(e.target.value); }
+  if (e.target.id === "explore-search"){
+    state.exploreQuery = e.target.value;
+    clearTimeout(exploreTimer);
+    var qv = e.target.value;
+    exploreTimer = setTimeout(function(){ runExplore(qv); }, 350);
+  }
   if (e.target.id === "chat-search"){
     state.chatSearch = e.target.value;
     var q = e.target.value.trim();
@@ -1210,6 +1381,7 @@ app.addEventListener("keydown", function(e){
   if (e.target.id === "f-email" || e.target.id === "f-username") enterTestMode();
   else if (e.target.id === "comment-input"){ var b = document.querySelector('[data-action="add-comment"]'); if (b) addComment(b.getAttribute("data-id")); }
   else if (e.target.id === "msg-input") sendMessage();
+  else if (e.target.id === "explore-search"){ clearTimeout(exploreTimer); runExplore(e.target.value); }
 });
 
 restoreTestSession();
