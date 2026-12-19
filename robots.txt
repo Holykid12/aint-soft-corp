@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://holykid12.github.io/aint-soft-corp/sitemap.xml

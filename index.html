@@ -1,0 +1,895 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="dark" />
+<meta name="description" content="Aint Soft Corp — a software and AI company building a new generation of intelligent products. One vision. Many solutions. Limitless impact." />
+<link rel="icon" type="image/svg+xml" href="favicon.svg" />
+<meta name="theme-color" content="#0a0a0a" />
+<meta name="robots" content="index, follow" />
+<link rel="canonical" href="https://holykid12.github.io/aint-soft-corp/" />
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content="Aint Soft Corp" />
+<meta property="og:title" content="Aint Soft Corp — Building the Future. Together." />
+<meta property="og:description" content="Aint Soft Corp is a software and AI company building a new generation of intelligent products. One vision. Many solutions. Limitless impact." />
+<meta property="og:url" content="https://holykid12.github.io/aint-soft-corp/" />
+<meta name="twitter:card" content="summary" />
+<meta name="twitter:title" content="Aint Soft Corp — Building the Future. Together." />
+<meta name="twitter:description" content="A software and AI company building a new generation of intelligent products." />
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"Organization","name":"Aint Soft Corp","slogan":"Building the Future. Together.","description":"A software and AI company building a new generation of intelligent products.","url":"https://holykid12.github.io/aint-soft-corp/"}
+</script>
+<title>Aint Soft Corp — Building the Future. Together.</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Sora:wght@500;600;700;800&display=swap" rel="stylesheet" />
+<style>
+  :root{
+    --bg:#0a0a0a;
+    --bg-2:#0e1013;
+    --panel:#101216;
+    --panel-2:#14171d;
+    --line:rgba(192,192,192,.16);
+    --line-soft:rgba(192,192,192,.09);
+    --silver:#c0c0c0;
+    --silver-dim:#9aa0a8;
+    --white:#ffffff;
+    --glow:#3a8dff;
+    --glow-soft:rgba(58,141,255,.55);
+    --radius:18px;
+    --nav-h:72px;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth;scroll-padding-top:calc(var(--nav-h) + 16px)}
+  body{
+    margin:0;background:var(--bg);color:var(--white);
+    font-family:"Manrope",system-ui,-apple-system,"Segoe UI",sans-serif;
+    line-height:1.6;-webkit-font-smoothing:antialiased;overflow-x:hidden;
+    padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px));
+  }
+  h1,h2,h3{font-family:"Sora","Manrope",system-ui,sans-serif;line-height:1.15;margin:0}
+  p{margin:0}
+  a{color:inherit;text-decoration:none}
+  button,input,select,textarea{font:inherit;color:inherit}
+  button{cursor:pointer}
+  :focus-visible{outline:2px solid var(--glow);outline-offset:3px;border-radius:6px}
+  ::selection{background:rgba(58,141,255,.4)}
+  .skip{position:absolute;left:-9999px;top:0;background:var(--glow);color:#fff;padding:10px 16px;z-index:200;border-radius:0 0 10px 0}
+  .skip:focus{left:0}
+  .wrap{width:min(1240px,100% - 40px);margin-inline:auto}
+
+  /* ---------- SVG logo (shared symbol) ---------- */
+  .logo-svg{display:block;flex:none}
+
+  /* ---------- Nav ---------- */
+  header.nav{
+    position:fixed;inset:0 0 auto 0;height:var(--nav-h);z-index:100;
+    background:rgba(10,10,10,.72);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
+    border-bottom:1px solid var(--line-soft);
+  }
+  .nav-inner{height:100%;display:flex;align-items:center;gap:28px}
+  .brand{display:flex;align-items:center;gap:12px;min-height:44px;font-family:"Sora",sans-serif;font-weight:700;letter-spacing:.14em;font-size:.95rem;white-space:nowrap}
+  .brand .logo-svg{width:40px;height:36px;filter:drop-shadow(0 0 6px rgba(58,141,255,.45))}
+  nav.links{margin-left:auto;display:flex;align-items:center;gap:6px}
+  nav.links a{
+    padding:10px 14px;min-height:44px;display:inline-flex;align-items:center;
+    font-size:.82rem;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--silver);
+    position:relative;transition:color .2s;
+  }
+  nav.links a::after{content:"";position:absolute;left:14px;right:14px;bottom:6px;height:2px;border-radius:2px;background:var(--glow);box-shadow:0 0 10px var(--glow-soft);transform:scaleX(0);transform-origin:left;transition:transform .25s}
+  nav.links a:hover,nav.links a.active{color:var(--white)}
+  nav.links a.active::after{transform:scaleX(1)}
+  .btn{
+    display:inline-flex;align-items:center;justify-content:center;gap:10px;
+    min-height:48px;padding:12px 26px;border-radius:12px;
+    font-size:.82rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;
+    border:1px solid rgba(58,141,255,.65);background:rgba(58,141,255,.06);color:var(--white);
+    transition:background .2s,box-shadow .2s,transform .2s;
+  }
+  .btn:hover{background:rgba(58,141,255,.16);box-shadow:0 0 24px rgba(58,141,255,.35)}
+  .btn:active{transform:translateY(1px)}
+  .btn.solid{background:linear-gradient(180deg,#4a9aff,#2470e0);border-color:transparent;box-shadow:0 8px 28px rgba(58,141,255,.35)}
+  .btn.solid:hover{box-shadow:0 10px 36px rgba(58,141,255,.55)}
+  .btn.small{min-height:44px;padding:10px 20px}
+  .nav .btn{margin-left:14px}
+  .burger{
+    display:none;margin-left:auto;width:46px;height:46px;border-radius:12px;
+    border:1px solid var(--line);background:rgba(255,255,255,.03);
+    align-items:center;justify-content:center;flex-direction:column;gap:6px;
+  }
+  .burger span{display:block;width:20px;height:2px;background:var(--white);border-radius:2px;transition:transform .25s,opacity .25s}
+  .burger[aria-expanded="true"] span:nth-child(1){transform:translateY(8px) rotate(45deg)}
+  .burger[aria-expanded="true"] span:nth-child(2){opacity:0}
+  .burger[aria-expanded="true"] span:nth-child(3){transform:translateY(-8px) rotate(-45deg)}
+
+  /* ---------- Hero ---------- */
+  .hero{position:relative;padding:calc(var(--nav-h) + 56px) 0 30px;overflow:hidden}
+  .stars{position:absolute;inset:0;pointer-events:none;opacity:.8;
+    background-image:
+      radial-gradient(1.5px 1.5px at 12% 22%,rgba(255,255,255,.8),transparent 60%),
+      radial-gradient(1px 1px at 28% 64%,rgba(255,255,255,.55),transparent 60%),
+      radial-gradient(1.5px 1.5px at 44% 14%,rgba(190,220,255,.8),transparent 60%),
+      radial-gradient(1px 1px at 58% 38%,rgba(255,255,255,.5),transparent 60%),
+      radial-gradient(1.5px 1.5px at 72% 18%,rgba(255,255,255,.75),transparent 60%),
+      radial-gradient(1px 1px at 86% 46%,rgba(190,220,255,.6),transparent 60%),
+      radial-gradient(1px 1px at 93% 12%,rgba(255,255,255,.6),transparent 60%),
+      radial-gradient(1px 1px at 6% 78%,rgba(255,255,255,.45),transparent 60%),
+      radial-gradient(1.5px 1.5px at 66% 82%,rgba(255,255,255,.5),transparent 60%),
+      radial-gradient(1px 1px at 36% 88%,rgba(190,220,255,.5),transparent 60%);
+  }
+  .hero-glow{position:absolute;inset:auto -10% -42% 34%;height:70%;pointer-events:none;
+    background:radial-gradient(50% 55% at 50% 60%,rgba(58,141,255,.28),rgba(58,141,255,.07) 55%,transparent 75%)}
+  .hero-grid{position:relative;display:grid;grid-template-columns:1.05fr .95fr;gap:40px;align-items:center}
+  .eyebrow{display:inline-flex;align-items:center;gap:10px;padding:8px 16px;border:1px solid var(--line);border-radius:999px;
+    font-size:.72rem;font-weight:700;letter-spacing:.22em;text-transform:uppercase;color:var(--silver);background:rgba(255,255,255,.03)}
+  .eyebrow i{width:7px;height:7px;border-radius:50%;background:var(--glow);box-shadow:0 0 10px var(--glow);animation:pulse 2.4s infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+  .hero h1{font-size:clamp(2.35rem,5.4vw,4.1rem);font-weight:700;letter-spacing:.01em;margin:26px 0 22px;text-transform:uppercase}
+  .hero h1 .thin{color:var(--silver)}
+  .hero .sub{color:var(--silver);font-size:1.06rem;max-width:34rem}
+  .hero-cta{display:flex;flex-wrap:wrap;gap:14px;margin-top:34px}
+  .hero-note{margin-top:20px;color:var(--silver-dim);font-size:.9rem;display:flex;align-items:center;gap:10px}
+  .hero-note::before{content:"";width:26px;height:1px;background:linear-gradient(90deg,var(--glow),transparent)}
+  .hero-mark{position:relative;display:flex;flex-direction:column;align-items:center}
+  .hero-mark .tilt{transition:transform .35s ease-out;will-change:transform}
+  .hero-mark .logo-svg{width:min(440px,86vw);height:auto;filter:drop-shadow(0 0 34px rgba(58,141,255,.35));animation:float 7s ease-in-out infinite}
+  @keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-12px)}}
+  .horizon{width:min(560px,96vw);height:auto;margin-top:-58px;pointer-events:none}
+
+  /* ---------- Sections ---------- */
+  section{position:relative;padding:84px 0}
+  .sec-head{text-align:center;max-width:44rem;margin:0 auto 48px}
+  .sec-head .kicker{font-size:.74rem;font-weight:700;letter-spacing:.3em;text-transform:uppercase;color:var(--glow)}
+  .sec-head h2{font-size:clamp(1.7rem,3.6vw,2.5rem);font-weight:700;letter-spacing:.04em;text-transform:uppercase;margin:14px 0 14px}
+  .sec-head p{color:var(--silver)}
+  .divider{width:min(1240px,100% - 40px);margin-inline:auto;height:1px;background:linear-gradient(90deg,transparent,var(--line),transparent)}
+
+  /* Products */
+  .products-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:16px}
+  .card{
+    position:relative;border:1px solid var(--line-soft);border-radius:var(--radius);
+    background:linear-gradient(180deg,var(--panel-2),var(--panel));
+    padding:30px 20px 24px;text-align:center;overflow:hidden;
+    display:flex;flex-direction:column;align-items:center;
+    transition:transform .25s,border-color .25s;
+  }
+  .card::before{content:"";position:absolute;inset:0;opacity:0;transition:opacity .3s;pointer-events:none;
+    background:radial-gradient(240px circle at var(--mx,50%) var(--my,0%),rgba(58,141,255,.16),transparent 65%)}
+  .card:hover{transform:translateY(-5px);border-color:rgba(58,141,255,.45)}
+  .card:hover::before{opacity:1}
+  .card .icon{height:74px;display:flex;align-items:center;justify-content:center;margin-bottom:18px}
+  .card .icon svg{width:64px;height:64px}
+  .card h3{font-size:.98rem;font-weight:700;letter-spacing:.16em;text-transform:uppercase}
+  .card p{color:var(--silver-dim);font-size:.9rem;margin:10px 0 18px;flex:1}
+  .soon{
+    display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border-radius:999px;
+    border:1px solid rgba(58,141,255,.55);color:#bcd9ff;background:rgba(58,141,255,.1);
+    font-size:.68rem;font-weight:800;letter-spacing:.24em;text-transform:uppercase;margin-bottom:16px;
+  }
+  .soon i{width:6px;height:6px;border-radius:50%;background:var(--glow);box-shadow:0 0 8px var(--glow);animation:pulse 2.4s infinite}
+  .card .btn{width:100%}
+
+  /* Honest stat strip */
+  .strip{margin-top:22px;border:1px solid var(--line-soft);border-radius:var(--radius);
+    background:linear-gradient(180deg,var(--panel-2),var(--panel));
+    display:grid;grid-template-columns:repeat(4,1fr)}
+  .strip > div{padding:30px 18px;text-align:center}
+  .strip > div + div{border-left:1px solid var(--line-soft)}
+  .strip .num{font-family:"Sora",sans-serif;font-size:1.9rem;font-weight:700}
+  .strip .num em{font-style:normal;color:var(--glow)}
+  .strip .lbl{margin-top:6px;font-size:.72rem;font-weight:700;letter-spacing:.2em;text-transform:uppercase;color:var(--silver-dim)}
+
+  /* About */
+  .about-grid{display:grid;grid-template-columns:1fr 1fr;gap:56px;align-items:center}
+  .about-copy h2{font-size:clamp(1.7rem,3.6vw,2.5rem);text-transform:uppercase;letter-spacing:.04em;margin:14px 0 18px}
+  .about-copy .kicker{font-size:.74rem;font-weight:700;letter-spacing:.3em;text-transform:uppercase;color:var(--glow)}
+  .about-copy p{color:var(--silver);margin-bottom:16px}
+  .about-copy p strong{color:var(--white)}
+  .tagline{margin-top:26px;padding-top:22px;border-top:1px solid var(--line-soft);
+    font-family:"Sora",sans-serif;letter-spacing:.28em;text-transform:uppercase;font-size:.85rem;color:var(--silver)}
+  .pillars{display:grid;gap:14px}
+  .pillar{display:flex;gap:18px;border:1px solid var(--line-soft);border-radius:var(--radius);
+    background:linear-gradient(180deg,var(--panel-2),var(--panel));padding:24px;transition:border-color .25s,transform .25s}
+  .pillar:hover{border-color:rgba(58,141,255,.45);transform:translateX(4px)}
+  .pillar .p-icon{flex:none;width:52px;height:52px;border-radius:14px;border:1px solid rgba(58,141,255,.4);
+    background:rgba(58,141,255,.08);display:flex;align-items:center;justify-content:center}
+  .pillar .p-icon svg{width:26px;height:26px}
+  .pillar h3{font-size:1rem;letter-spacing:.14em;text-transform:uppercase;margin-bottom:6px}
+  .pillar p{color:var(--silver-dim);font-size:.94rem}
+
+  /* Careers */
+  .careers-box{position:relative;border:1px solid var(--line-soft);border-radius:24px;overflow:hidden;
+    background:radial-gradient(70% 130% at 50% 0%,rgba(58,141,255,.14),transparent 60%),linear-gradient(180deg,var(--panel-2),var(--panel));
+    padding:56px 28px;text-align:center}
+  .careers-box h2{font-size:clamp(1.6rem,3.4vw,2.3rem);text-transform:uppercase;letter-spacing:.04em;margin:16px 0 14px}
+  .careers-box p{color:var(--silver);max-width:38rem;margin:0 auto 28px}
+
+  /* Contact */
+  .contact-grid{display:grid;grid-template-columns:.9fr 1.1fr;gap:56px;align-items:start}
+  .contact-copy h2{font-size:clamp(1.7rem,3.6vw,2.5rem);text-transform:uppercase;letter-spacing:.04em;margin:14px 0 18px}
+  .contact-copy .kicker{font-size:.74rem;font-weight:700;letter-spacing:.3em;text-transform:uppercase;color:var(--glow)}
+  .contact-copy p{color:var(--silver);margin-bottom:16px}
+  .contact-points{list-style:none;margin:26px 0 0;padding:0;display:grid;gap:14px}
+  .contact-points li{display:flex;gap:12px;align-items:flex-start;color:var(--silver);font-size:.95rem}
+  .contact-points svg{flex:none;width:20px;height:20px;margin-top:3px}
+  form{border:1px solid var(--line-soft);border-radius:24px;background:linear-gradient(180deg,var(--panel-2),var(--panel));padding:32px}
+  .field{margin-bottom:18px}
+  .field label{display:block;font-size:.78rem;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--silver);margin-bottom:9px}
+  .field input,.field select,.field textarea{
+    width:100%;min-height:52px;padding:13px 16px;border-radius:12px;
+    border:1px solid var(--line);background:rgba(0,0,0,.45);color:var(--white);
+    transition:border-color .2s,box-shadow .2s;appearance:none;
+  }
+  .field textarea{min-height:130px;resize:vertical}
+  .field select{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='9'%3E%3Cpath d='M1 1l6 6 6-6' fill='none' stroke='%23c0c0c0' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 16px center;padding-right:42px}
+  .field select option{background:#14171d}
+  .field input:focus,.field select:focus,.field textarea:focus{outline:none;border-color:var(--glow);box-shadow:0 0 0 3px rgba(58,141,255,.22)}
+  .field .err{display:none;margin-top:8px;color:#ff9d9d;font-size:.86rem}
+  .field.invalid input,.field.invalid textarea{border-color:rgba(255,110,110,.7)}
+  .field.invalid .err{display:block}
+  .form-row{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  form .btn{width:100%}
+  .form-note{margin-top:14px;text-align:center;color:var(--silver-dim);font-size:.85rem}
+  .success{display:none;border:1px solid rgba(58,141,255,.5);border-radius:24px;padding:36px 32px;text-align:center;
+    background:radial-gradient(80% 120% at 50% 0%,rgba(58,141,255,.16),transparent 60%),linear-gradient(180deg,var(--panel-2),var(--panel))}
+  .success.show{display:block}
+  .success .check{width:66px;height:66px;margin:0 auto 20px;border-radius:50%;border:1px solid rgba(58,141,255,.6);
+    background:rgba(58,141,255,.12);display:flex;align-items:center;justify-content:center;box-shadow:0 0 30px rgba(58,141,255,.3)}
+  .success h3{font-size:1.35rem;margin-bottom:10px}
+  .success p{color:var(--silver);max-width:30rem;margin:0 auto 24px}
+  .success .actions{display:flex;flex-wrap:wrap;gap:12px;justify-content:center}
+  .toast{position:fixed;left:50%;bottom:calc(26px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
+    transform:translate(-50%,80px);z-index:150;background:#161a21;border:1px solid rgba(58,141,255,.55);
+    color:var(--white);padding:13px 22px;border-radius:999px;font-size:.9rem;font-weight:600;
+    box-shadow:0 14px 40px rgba(0,0,0,.6);opacity:0;transition:transform .35s,opacity .35s;pointer-events:none;max-width:92vw;text-align:center}
+  .toast.show{transform:translate(-50%,0);opacity:1}
+
+  /* Footer */
+  footer{border-top:1px solid var(--line-soft);padding:56px 0 40px;background:var(--bg-2)}
+  .foot-grid{display:flex;flex-wrap:wrap;gap:36px;align-items:flex-start;justify-content:space-between}
+  .foot-brand{max-width:22rem}
+  .foot-brand .brand{margin-bottom:14px}
+  .foot-brand p{color:var(--silver-dim);font-size:.92rem}
+  .foot-links{display:flex;gap:64px;flex-wrap:wrap}
+  .foot-links h4{margin:0 0 14px;font-size:.74rem;letter-spacing:.26em;text-transform:uppercase;color:var(--silver-dim)}
+  .foot-links ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+  .foot-links a{display:inline-flex;align-items:center;min-height:36px;color:var(--silver);font-size:.94rem;transition:color .2s}
+  .foot-links a:hover{color:var(--white)}
+  .foot-links .soon-mini{color:var(--glow);font-size:.68rem;font-weight:800;letter-spacing:.18em;text-transform:uppercase;margin-left:8px}
+  .foot-base{margin-top:44px;padding-top:24px;border-top:1px solid var(--line-soft);
+    display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;color:var(--silver-dim);font-size:.86rem}
+
+  /* Reveal */
+  .reveal{opacity:1;transform:none}
+  .reveal.in{opacity:1;transform:none}
+
+  /* ---------- Responsive ---------- */
+  @media (max-width:1080px){
+    .products-grid{grid-template-columns:repeat(3,1fr)}
+    .products-grid .card:nth-child(4){grid-column:1/2}
+  }
+  @media (max-width:900px){
+    .hero-grid{grid-template-columns:1fr;text-align:center;gap:8px}
+    .hero .sub{margin-inline:auto}
+    .hero-cta,.hero-note{justify-content:center}
+    .hero-note::before{display:none}
+    .hero-mark{order:-1}
+    .hero-mark .logo-svg{width:min(300px,74vw)}
+    .horizon{width:min(420px,92vw);margin-top:-40px}
+    .about-grid,.contact-grid{grid-template-columns:1fr;gap:40px}
+    nav.links{
+      position:absolute;top:var(--nav-h);left:0;right:0;margin:0;
+      flex-direction:column;align-items:stretch;gap:2px;padding:14px 20px 20px;
+      background:rgba(10,10,10,.96);backdrop-filter:blur(16px);
+      border-bottom:1px solid var(--line-soft);
+      display:none;
+    }
+    nav.links.open{display:flex;animation:menuIn .25s ease}
+    @keyframes menuIn{from{opacity:0;transform:translateY(-10px)}to{opacity:1;transform:none}}
+    nav.links a{padding:12px 10px;font-size:.9rem}
+    nav.links a::after{display:none}
+    .nav .btn{display:none}
+    nav.links .btn{display:inline-flex;margin:12px 0 0}
+    .burger{display:flex}
+  }
+  @media (max-width:640px){
+    section{padding:62px 0}
+    .products-grid{grid-template-columns:1fr 1fr;gap:12px}
+    .products-grid .card:last-child{grid-column:1/-1}
+    .card{padding:24px 14px 20px}
+    .card .icon svg{width:52px;height:52px}
+    .strip{grid-template-columns:1fr 1fr}
+    .strip > div{padding:24px 12px}
+    .strip > div:nth-child(3){border-left:none}
+    .strip > div:nth-child(n+3){border-top:1px solid var(--line-soft)}
+    .form-row{grid-template-columns:1fr}
+    form{padding:24px 20px}
+    .brand{font-size:.85rem;letter-spacing:.1em}
+    .hero{padding-top:calc(var(--nav-h) + 34px)}
+  }
+  @media (max-width:400px){
+    .products-grid{grid-template-columns:1fr}
+    .products-grid .card:last-child{grid-column:auto}
+  }
+  @media (prefers-reduced-motion:reduce){
+    html{scroll-behavior:auto}
+    *,*::before,*::after{animation-duration:.001s !important;transition-duration:.001s !important}
+    .reveal{opacity:1;transform:none}
+  }
+</style>
+</head>
+<body>
+
+<!-- ======= Aint Soft Corp logo: triangular orbital mark, sphere, orbit rings, blue beam ======= -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="silverGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset=".38" stop-color="#d7dde6"/>
+      <stop offset=".62" stop-color="#7e8896"/>
+      <stop offset=".82" stop-color="#c0c0c0"/>
+      <stop offset="1" stop-color="#4c545f"/>
+    </linearGradient>
+    <radialGradient id="sphereGrad" cx=".34" cy=".3" r=".85">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset=".22" stop-color="#b9d6ff"/>
+      <stop offset=".48" stop-color="#3d5a85"/>
+      <stop offset=".78" stop-color="#0b1524"/>
+      <stop offset="1" stop-color="#02060d"/>
+    </radialGradient>
+    <linearGradient id="beamGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3a8dff" stop-opacity="0"/>
+      <stop offset=".18" stop-color="#9fd0ff"/>
+      <stop offset=".5" stop-color="#3a8dff"/>
+      <stop offset=".82" stop-color="#9fd0ff"/>
+      <stop offset="1" stop-color="#3a8dff" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="beamGlow" x="-60%" y="-10%" width="220%" height="120%">
+      <feGaussianBlur stdDeviation="5" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <symbol id="aint-logo" viewBox="0 0 400 360">
+      <!-- vertical light beam -->
+      <line x1="200" y1="2" x2="200" y2="358" stroke="url(#beamGrad)" stroke-width="3.5" filter="url(#beamGlow)"/>
+      <!-- triangular orbital ring -->
+      <path d="M200 26 C216 118 286 194 338 240 Q352 260 326 267 Q200 298 74 267 Q48 260 62 240 C114 194 184 118 200 26 Z"
+            fill="rgba(10,16,26,.55)" stroke="url(#silverGrad)" stroke-width="13" stroke-linejoin="round"/>
+      <!-- bright top highlight on the triangle -->
+      <path d="M200 26 Q232 84 272 150" fill="none" stroke="#ffffff" stroke-width="4" stroke-linecap="round" opacity=".9"/>
+      <path d="M200 26 Q168 84 128 150" fill="none" stroke="#eaf2ff" stroke-width="3" stroke-linecap="round" opacity=".55"/>
+      <!-- orbit rings -->
+      <ellipse cx="200" cy="208" rx="142" ry="50" fill="none" stroke="url(#silverGrad)" stroke-width="4.5" transform="rotate(-14 200 208)" opacity=".95"/>
+      <ellipse cx="200" cy="208" rx="142" ry="50" fill="none" stroke="#8fb9f2" stroke-width="2.5" transform="rotate(14 200 208)" opacity=".55"/>
+      <!-- inner circle around sphere -->
+      <circle cx="200" cy="208" r="74" fill="none" stroke="url(#silverGrad)" stroke-width="4"/>
+      <circle cx="200" cy="208" r="74" fill="none" stroke="#3a8dff" stroke-width="1.6" opacity=".5"/>
+      <!-- central sphere -->
+      <circle cx="200" cy="208" r="43" fill="url(#sphereGrad)" stroke="#dbe9ff" stroke-width="1.6"/>
+      <ellipse cx="184" cy="188" rx="13" ry="8" fill="#ffffff" opacity=".85" transform="rotate(-28 184 188)"/>
+      <!-- vertical beam over the mark -->
+      <line x1="200" y1="2" x2="200" y2="358" stroke="#3a8dff" stroke-width="11" opacity=".28" filter="url(#beamGlow)"/>
+      <line x1="200" y1="2" x2="200" y2="358" stroke="url(#beamGrad)" stroke-width="3.5" filter="url(#beamGlow)"/>
+      <line x1="200" y1="2" x2="200" y2="358" stroke="#eaf4ff" stroke-width="1.2" opacity=".9"/>
+      <!-- sparkles at beam ends -->
+      <path d="M200 0 L204 14 L200 28 L196 14 Z" fill="#cfe7ff" filter="url(#beamGlow)"/>
+      <path d="M200 322 L205 340 L200 358 L195 340 Z" fill="#cfe7ff" filter="url(#beamGlow)"/>
+    </symbol>
+  </defs>
+</svg>
+
+<header class="nav">
+  <div class="wrap nav-inner">
+    <a class="brand" href="#home" aria-label="Aint Soft Corp — home">
+      <svg class="logo-svg" viewBox="0 0 400 360" aria-hidden="true"><use href="#aint-logo"/></svg>
+      AINT SOFT CORP
+    </a>
+    <button class="burger" id="burger" aria-label="Open menu" aria-expanded="false" aria-controls="navLinks">
+      <span></span><span></span><span></span>
+    </button>
+    <nav class="links" id="navLinks" aria-label="Main navigation">
+      <a href="#home" class="active">Home</a>
+      <a href="#about">About</a>
+      <a href="#products">Products</a>
+      <a href="#careers">Careers</a>
+      <a href="#contact">Contact</a>
+      <a class="btn small" href="#contact" style="display:none" id="mobileCta">Get Started</a>
+    </nav>
+    <a class="btn small" href="#contact">Get Started</a>
+  </div>
+</header>
+
+<main id="main">
+  <!-- ======= Hero ======= -->
+  <div class="hero" id="home">
+    <div class="stars" aria-hidden="true"></div>
+    <div class="hero-glow" aria-hidden="true"></div>
+    <div class="wrap hero-grid">
+      <div>
+        <span class="eyebrow"><i></i> Software &amp; AI Company</span>
+        <h1>One Vision.<br/><span class="thin">Many Solutions.</span><br/>Limitless Impact.</h1>
+        <p class="sub">Aint Soft Corp is the parent company behind a new generation of intelligent products built to empower, connect, and transform the world.</p>
+        <div class="hero-cta">
+          <a class="btn solid" href="#products">Explore Our Products
+            <svg width="16" height="12" viewBox="0 0 16 12" fill="none" aria-hidden="true"><path d="M1 6h13M10 1.5 14.5 6 10 10.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </a>
+          <a class="btn" href="#about">About Us</a>
+        </div>
+        <p class="hero-note">Our first products are in development — launching soon.</p>
+      </div>
+      <div class="hero-mark" aria-hidden="true">
+        <div class="tilt" id="heroTilt">
+          <svg class="logo-svg" viewBox="0 0 400 360"><use href="#aint-logo"/></svg>
+        </div>
+        <svg class="horizon" viewBox="0 0 560 120" fill="none">
+          <defs>
+            <radialGradient id="horizonGlow" cx=".5" cy=".5" r=".5">
+              <stop offset="0" stop-color="#3a8dff" stop-opacity=".5"/>
+              <stop offset="1" stop-color="#3a8dff" stop-opacity="0"/>
+            </radialGradient>
+          </defs>
+          <ellipse cx="280" cy="58" rx="270" ry="52" fill="url(#horizonGlow)"/>
+          <path d="M8 74 Q280 -18 552 74" stroke="#3a8dff" stroke-width="2" opacity=".75"/>
+          <ellipse cx="280" cy="66" rx="196" ry="34" stroke="#3a8dff" stroke-width="1.6" opacity=".55"/>
+          <ellipse cx="280" cy="66" rx="128" ry="21" stroke="#7db8ff" stroke-width="1.6" opacity=".8"/>
+          <ellipse cx="280" cy="66" rx="62" ry="10" stroke="#cfe7ff" stroke-width="1.8"/>
+          <ellipse cx="280" cy="66" rx="16" ry="3.4" fill="#eaf4ff"/>
+        </svg>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======= Products ======= -->
+  <section id="products">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <p class="kicker">In Development</p>
+        <h2>Our Products</h2>
+        <p>Five intelligent products, one vision. None are live yet — join the waitlist and be first to know when each one launches.</p>
+      </div>
+
+      <div class="products-grid">
+        <article class="card reveal">
+          <div class="icon" aria-hidden="true">
+            <svg viewBox="0 0 64 64" fill="none">
+              <defs><linearGradient id="gSteph" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d8b4fe"/><stop offset="1" stop-color="#7c3aed"/></linearGradient></defs>
+              <path d="M32 4 L38 26 L60 32 L38 38 L32 60 L26 38 L4 32 L26 26 Z" fill="url(#gSteph)"/>
+              <circle cx="32" cy="32" r="4.5" fill="#f3e8ff"/>
+            </svg>
+          </div>
+          <h3>Stephanie AI</h3>
+          <p>Your intelligent AI assistant for every task.</p>
+          <span class="soon"><i></i>Coming Soon</span>
+          <button class="btn small" type="button" data-interest="Stephanie AI">Join Waitlist</button>
+        </article>
+
+        <article class="card reveal">
+          <div class="icon" aria-hidden="true">
+            <svg viewBox="0 0 64 64" fill="none">
+              <defs><linearGradient id="gNovas" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7dd3fc"/><stop offset="1" stop-color="#2563eb"/></linearGradient></defs>
+              <path d="M32 4 L34.5 13 L43 15.5 L34.5 18 L32 27 L29.5 18 L21 15.5 L29.5 13 Z" fill="#e0f2fe"/>
+              <path d="M32 30 C25 24 14 22 6 25 L6 52 C14 49 25 51 32 57 C39 51 50 49 58 52 L58 25 C50 22 39 24 32 30 Z" fill="url(#gNovas)"/>
+              <path d="M32 30 L32 57" stroke="#0a0a0a" stroke-width="2" opacity=".45"/>
+            </svg>
+          </div>
+          <h3>Novas</h3>
+          <p>The future of learning. Powered by AI.</p>
+          <span class="soon"><i></i>Coming Soon</span>
+          <button class="btn small" type="button" data-interest="Novas">Join Waitlist</button>
+        </article>
+
+        <article class="card reveal">
+          <div class="icon" aria-hidden="true">
+            <svg viewBox="0 0 64 64" fill="none">
+              <defs><linearGradient id="gStudy" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6ee7b7"/><stop offset="1" stop-color="#059669"/></linearGradient></defs>
+              <path d="M32 2 L33.8 8.5 L40 10.2 L33.8 12 L32 18.5 L30.2 12 L24 10.2 L30.2 8.5 Z" fill="#d1fae5"/>
+              <circle cx="32" cy="27" r="7" fill="url(#gStudy)"/>
+              <circle cx="15" cy="33" r="5.5" fill="url(#gStudy)" opacity=".8"/>
+              <circle cx="49" cy="33" r="5.5" fill="url(#gStudy)" opacity=".8"/>
+              <path d="M19 56 C19 45 25 40 32 40 C39 40 45 45 45 56 Z" fill="url(#gStudy)"/>
+              <path d="M4 56 C4 48 8 44 14 43.5 L17 56 Z" fill="url(#gStudy)" opacity=".8"/>
+              <path d="M60 56 C60 48 56 44 50 43.5 L47 56 Z" fill="url(#gStudy)" opacity=".8"/>
+            </svg>
+          </div>
+          <h3>Study Group</h3>
+          <p>Collaborate. Learn. Achieve together.</p>
+          <span class="soon"><i></i>Coming Soon</span>
+          <button class="btn small" type="button" data-interest="Study Group">Join Waitlist</button>
+        </article>
+
+        <article class="card reveal">
+          <div class="icon" aria-hidden="true">
+            <svg viewBox="0 0 64 64" fill="none">
+              <defs><linearGradient id="gChat" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fcd34d"/><stop offset="1" stop-color="#f59e0b"/></linearGradient></defs>
+              <path d="M14 8 H44 a8 8 0 0 1 8 8 v16 a8 8 0 0 1 -8 8 H26 L13 52 v-12 a8 8 0 0 1 -7 -8 V16 a8 8 0 0 1 8 -8 Z" fill="none" stroke="url(#gChat)" stroke-width="4" stroke-linejoin="round"/>
+              <circle cx="19" cy="24" r="3.4" fill="#fbbf24"/>
+              <circle cx="30" cy="24" r="3.4" fill="#fbbf24"/>
+              <circle cx="41" cy="24" r="3.4" fill="#fbbf24"/>
+            </svg>
+          </div>
+          <h3>Let&rsquo;s Chat</h3>
+          <p>Connect. Share. Grow together.</p>
+          <span class="soon"><i></i>Coming Soon</span>
+          <button class="btn small" type="button" data-interest="Let's Chat">Join Waitlist</button>
+        </article>
+
+        <article class="card reveal">
+          <div class="icon" aria-hidden="true">
+            <svg viewBox="0 0 64 64" fill="none">
+              <defs><linearGradient id="gVega" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#a5b4fc"/><stop offset="1" stop-color="#6d28d9"/></linearGradient></defs>
+              <circle cx="32" cy="32" r="15" fill="url(#gVega)"/>
+              <ellipse cx="26" cy="26" rx="5" ry="3.4" fill="#ffffff" opacity=".75" transform="rotate(-25 26 26)"/>
+              <ellipse cx="32" cy="32" rx="29" ry="9.5" fill="none" stroke="#818cf8" stroke-width="3.4" transform="rotate(-18 32 32)"/>
+            </svg>
+          </div>
+          <h3>Space Vega</h3>
+          <p>Explore, create, and build in new realms.</p>
+          <span class="soon"><i></i>Coming Soon</span>
+          <button class="btn small" type="button" data-interest="Space Vega">Join Waitlist</button>
+        </article>
+      </div>
+
+      <div class="strip reveal" aria-label="Aint Soft Corp at a glance">
+        <div><p class="num">5</p><p class="lbl">Products in Development</p></div>
+        <div><p class="num">AI<em>+</em></p><p class="lbl">Software &amp; Artificial Intelligence</p></div>
+        <div><p class="num">Soon</p><p class="lbl">First Launches Coming</p></div>
+        <div><p class="num">1</p><p class="lbl">Vision. Endless Impact.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <div class="divider" aria-hidden="true"></div>
+
+  <!-- ======= About ======= -->
+  <section id="about">
+    <div class="wrap about-grid">
+      <div class="about-copy reveal">
+        <p class="kicker">About Aint Soft Corp</p>
+        <h2>Building the Future. Together.</h2>
+        <p><strong>Aint Soft Corp</strong> is a software and AI company — the parent company behind a new generation of intelligent products built to empower, connect, and transform the world.</p>
+        <p>Instead of one app doing everything badly, we are building a family of focused products: an AI assistant, an AI learning platform, tools for studying together, a place to connect, and a world to explore and create in. Each one is designed to do its job exceptionally well — and to grow stronger as part of one ecosystem.</p>
+        <p>Our products are still in development. We would rather launch them right than launch them rushed — so for now, this is your first look at what is coming.</p>
+        <p class="tagline">One Vision &middot; Many Solutions &middot; Limitless Impact</p>
+      </div>
+      <div class="pillars">
+        <div class="pillar reveal">
+          <div class="p-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="#3a8dff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4.5 13.5H11L9.5 22 19 10h-6.5L13 2Z"/></svg>
+          </div>
+          <div>
+            <h3>Empower</h3>
+            <p>Intelligent tools that give every person more capability — an assistant for every task, and learning powered by AI.</p>
+          </div>
+        </div>
+        <div class="pillar reveal">
+          <div class="p-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="#3a8dff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M2.5 20c.8-3.4 3.4-5 6.5-5s5.7 1.6 6.5 5"/><circle cx="17.5" cy="9" r="2.6"/><path d="M17 15.2c2.4.3 4 1.8 4.6 4.3"/></svg>
+          </div>
+          <div>
+            <h3>Connect</h3>
+            <p>Products built around people — study together, chat, share, and grow together, wherever you are.</p>
+          </div>
+        </div>
+        <div class="pillar reveal">
+          <div class="p-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="#3a8dff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.2 2.2M16.2 16.2l2.2 2.2M18.4 5.6l-2.2 2.2M7.8 16.2l-2.2 2.2"/><circle cx="12" cy="12" r="3.2"/></svg>
+          </div>
+          <div>
+            <h3>Transform</h3>
+            <p>New realms to explore and create in — software that does not just digitise the old world, but opens new ones.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="divider" aria-hidden="true"></div>
+
+  <!-- ======= Careers ======= -->
+  <section id="careers">
+    <div class="wrap">
+      <div class="careers-box reveal">
+        <span class="soon"><i></i>Careers Coming Soon</span>
+        <h2>Build With Us</h2>
+        <p>We are not hiring just yet — there are no open roles at Aint Soft Corp right now. As our products move toward launch, the team will grow. Register your interest and we will keep you in mind when the first roles open.</p>
+        <button class="btn" type="button" data-interest="Careers">Register Your Interest</button>
+      </div>
+    </div>
+  </section>
+
+  <div class="divider" aria-hidden="true"></div>
+
+  <!-- ======= Contact ======= -->
+  <section id="contact">
+    <div class="wrap contact-grid">
+      <div class="contact-copy reveal">
+        <p class="kicker">Contact</p>
+        <h2>Get Started</h2>
+        <p>Want to be first in line when a product launches? Interested in partnering with Aint Soft Corp, or in joining the team when roles open? Tell us below.</p>
+        <ul class="contact-points">
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="#3a8dff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+            <span><strong style="color:#fff">Waitlists</strong> — pick a product and we will note your interest for launch day.</span>
+          </li>
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="#3a8dff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+            <span><strong style="color:#fff">Partnerships</strong> — tell us what you are building and how we could work together.</span>
+          </li>
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="#3a8dff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+            <span><strong style="color:#fff">Careers</strong> — no open roles yet, but early interest gets remembered.</span>
+          </li>
+        </ul>
+      </div>
+
+      <div class="reveal">
+        <form id="contactForm" novalidate>
+          <div class="form-row">
+            <div class="field" id="f-name">
+              <label for="name">Your Name</label>
+              <input id="name" name="name" type="text" autocomplete="name" placeholder="e.g. Berry" />
+              <p class="err">Please enter your name.</p>
+            </div>
+            <div class="field" id="f-email">
+              <label for="email">Email Address</label>
+              <input id="email" name="email" type="email" autocomplete="email" placeholder="you@example.com" />
+              <p class="err">Please enter a valid email address.</p>
+            </div>
+          </div>
+          <div class="field">
+            <label for="interest">I&rsquo;m Interested In</label>
+            <select id="interest" name="interest">
+              <option>General Enquiry</option>
+              <option>Stephanie AI</option>
+              <option>Novas</option>
+              <option>Study Group</option>
+              <option>Let&rsquo;s Chat</option>
+              <option>Space Vega</option>
+              <option>Partnership</option>
+              <option>Careers</option>
+            </select>
+          </div>
+          <div class="field" id="f-message">
+            <label for="message">Message</label>
+            <textarea id="message" name="message" placeholder="Tell us what you have in mind…"></textarea>
+            <p class="err">Please write a short message (at least 10 characters).</p>
+          </div>
+          <button class="btn solid" type="submit">Prepare My Message</button>
+          <p class="form-note">This prepares your message so you can copy and send it — nothing is sent automatically.</p>
+        </form>
+
+        <div class="success" id="successBox" role="status" aria-live="polite">
+          <div class="check" aria-hidden="true">
+            <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#7db8ff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+          </div>
+          <h3 id="successTitle">Your message is ready</h3>
+          <p id="successText">Copy it below and send it to the Aint Soft Corp team through your usual channel. We have not sent anything on your behalf.</p>
+          <div class="actions">
+            <button class="btn solid small" type="button" id="copyBtn">Copy Message</button>
+            <button class="btn small" type="button" id="againBtn">Write Another</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="foot-grid">
+      <div class="foot-brand">
+        <a class="brand" href="#home" aria-label="Aint Soft Corp — back to top">
+          <svg class="logo-svg" viewBox="0 0 400 360" aria-hidden="true"><use href="#aint-logo"/></svg>
+          AINT SOFT CORP
+        </a>
+        <p>A software and AI company building a new generation of intelligent products. Building the future. Together.</p>
+      </div>
+      <div class="foot-links">
+        <div>
+          <h4>Company</h4>
+          <ul>
+            <li><a href="#home">Home</a></li>
+            <li><a href="#about">About</a></li>
+            <li><a href="#careers">Careers</a></li>
+            <li><a href="#contact">Contact</a></li>
+          </ul>
+        </div>
+        <div>
+          <h4>Products</h4>
+          <ul>
+            <li><a href="#products">Stephanie AI<span class="soon-mini">Soon</span></a></li>
+            <li><a href="#products">Novas<span class="soon-mini">Soon</span></a></li>
+            <li><a href="#products">Study Group<span class="soon-mini">Soon</span></a></li>
+            <li><a href="#products">Let&rsquo;s Chat<span class="soon-mini">Soon</span></a></li>
+            <li><a href="#products">Space Vega<span class="soon-mini">Soon</span></a></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+    <div class="foot-base">
+      <p>&copy; <span id="year">2026</span> Aint Soft Corp. All rights reserved.</p>
+      <p>All products are in development and not yet available.</p>
+    </div>
+  </div>
+</footer>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function(){
+  "use strict";
+  document.getElementById("year").textContent = new Date().getFullYear();
+
+  /* Mobile menu */
+  var burger = document.getElementById("burger");
+  var navLinks = document.getElementById("navLinks");
+  var mobileCta = document.getElementById("mobileCta");
+  function setMenu(open){
+    navLinks.classList.toggle("open", open);
+    burger.setAttribute("aria-expanded", open ? "true" : "false");
+    burger.setAttribute("aria-label", open ? "Close menu" : "Open menu");
+    if (window.innerWidth <= 900) mobileCta.style.display = open ? "inline-flex" : "none";
+  }
+  burger.addEventListener("click", function(){
+    setMenu(!navLinks.classList.contains("open"));
+  });
+  navLinks.addEventListener("click", function(e){
+    if (e.target.closest("a")) setMenu(false);
+  });
+  window.addEventListener("resize", function(){
+    if (window.innerWidth > 900){ setMenu(false); mobileCta.style.display = "none"; }
+  });
+
+  /* Active nav link on scroll */
+  var sections = ["home","about","products","careers","contact"];
+  var linkFor = {};
+  navLinks.querySelectorAll("a[href^='#']").forEach(function(a){
+    linkFor[a.getAttribute("href").slice(1)] = a;
+  });
+  var spy = new IntersectionObserver(function(entries){
+    entries.forEach(function(en){
+      if (en.isIntersecting && linkFor[en.target.id]){
+        Object.keys(linkFor).forEach(function(k){ linkFor[k].classList.remove("active"); });
+        linkFor[en.target.id].classList.add("active");
+      }
+    });
+  }, { rootMargin: "-40% 0px -55% 0px" });
+  sections.forEach(function(id){
+    var el = document.getElementById(id);
+    if (el) spy.observe(el);
+  });
+
+  /* Reveal on scroll */
+  var revealIO = new IntersectionObserver(function(entries){
+    entries.forEach(function(en){
+      if (en.isIntersecting){ en.target.classList.add("in"); revealIO.unobserve(en.target); }
+    });
+  }, { threshold: 0.12 });
+  document.querySelectorAll(".reveal").forEach(function(el){ revealIO.observe(el); });
+
+  /* Hero logo gentle parallax (fine pointers only) */
+  var tilt = document.getElementById("heroTilt");
+  var hero = document.querySelector(".hero");
+  if (window.matchMedia("(pointer:fine)").matches &&
+      !window.matchMedia("(prefers-reduced-motion: reduce)").matches){
+    hero.addEventListener("pointermove", function(e){
+      var r = hero.getBoundingClientRect();
+      var x = (e.clientX - r.left) / r.width - 0.5;
+      var y = (e.clientY - r.top) / r.height - 0.5;
+      tilt.style.transform = "perspective(900px) rotateY(" + (x*10) + "deg) rotateX(" + (-y*8) + "deg)";
+    });
+    hero.addEventListener("pointerleave", function(){ tilt.style.transform = ""; });
+  }
+
+  /* Product card glow follows cursor */
+  document.querySelectorAll(".card").forEach(function(card){
+    card.addEventListener("pointermove", function(e){
+      var r = card.getBoundingClientRect();
+      card.style.setProperty("--mx", ((e.clientX - r.left) / r.width * 100) + "%");
+      card.style.setProperty("--my", ((e.clientY - r.top) / r.height * 100) + "%");
+    });
+  });
+
+  /* Toast */
+  var toast = document.getElementById("toast");
+  var toastTimer = null;
+  function showToast(msg){
+    toast.textContent = msg;
+    toast.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){ toast.classList.remove("show"); }, 3400);
+  }
+
+  /* Waitlist / interest buttons -> preselect in contact form */
+  var interest = document.getElementById("interest");
+  var message = document.getElementById("message");
+  document.querySelectorAll("[data-interest]").forEach(function(btn){
+    btn.addEventListener("click", function(){
+      var want = btn.getAttribute("data-interest");
+      for (var i = 0; i < interest.options.length; i++){
+        if (interest.options[i].text.replace("’","'") === want){ interest.selectedIndex = i; break; }
+      }
+      if (!message.value.trim()){
+        message.value = want === "Careers"
+          ? "Hello Aint Soft Corp, I would like to register my interest in future career opportunities."
+          : "Hello Aint Soft Corp, please add me to the " + want + " waitlist and let me know when it launches.";
+      }
+      document.getElementById("contact").scrollIntoView({ behavior: "smooth" });
+      showToast(want === "Careers"
+        ? "Careers interest selected — add your details below."
+        : want + " waitlist selected — add your details below.");
+      setTimeout(function(){ document.getElementById("name").focus({ preventScroll: true }); }, 700);
+    });
+  });
+
+  /* Contact form: validate + prepare a copyable message (nothing is sent) */
+  var form = document.getElementById("contactForm");
+  var successBox = document.getElementById("successBox");
+  var prepared = "";
+
+  function setInvalid(id, bad){
+    document.getElementById(id).classList.toggle("invalid", bad);
+    return !bad;
+  }
+  ["name","email","message"].forEach(function(id){
+    document.getElementById(id).addEventListener("input", function(){
+      document.getElementById("f-" + id).classList.remove("invalid");
+    });
+  });
+
+  form.addEventListener("submit", function(e){
+    e.preventDefault();
+    var name = document.getElementById("name").value.trim();
+    var email = document.getElementById("email").value.trim();
+    var msg = message.value.trim();
+    var ok = true;
+    ok = setInvalid("f-name", name.length < 2) && ok;
+    ok = setInvalid("f-email", !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) && ok;
+    ok = setInvalid("f-message", msg.length < 10) && ok;
+    if (!ok){
+      showToast("Please fix the highlighted fields.");
+      var firstBad = form.querySelector(".field.invalid input, .field.invalid textarea");
+      if (firstBad) firstBad.focus();
+      return;
+    }
+    var topic = interest.options[interest.selectedIndex].text;
+    prepared =
+      "Hello Aint Soft Corp,\n\n" + msg +
+      "\n\n— " + name + " (" + email + ")" +
+      "\nInterested in: " + topic;
+    document.getElementById("successTitle").textContent =
+      "Thanks, " + name.split(" ")[0] + " — your message is ready";
+    document.getElementById("successText").textContent =
+      "Your " + topic + " message is prepared below. Copy it and send it to the Aint Soft Corp team through your usual channel — nothing has been sent automatically.";
+    form.style.display = "none";
+    successBox.classList.add("show");
+    successBox.scrollIntoView({ behavior: "smooth", block: "center" });
+  });
+
+  document.getElementById("copyBtn").addEventListener("click", function(){
+    function done(){ showToast("Message copied — paste it wherever you message the team."); }
+    if (navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(prepared).then(done, function(){ fallback(); });
+    } else { fallback(); }
+    function fallback(){
+      var ta = document.createElement("textarea");
+      ta.value = prepared;
+      ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand("copy"); done(); }
+      catch (err) { showToast("Copy failed — long-press the message to copy it manually."); }
+      document.body.removeChild(ta);
+    }
+  });
+
+  document.getElementById("againBtn").addEventListener("click", function(){
+    successBox.classList.remove("show");
+    form.reset();
+    form.style.display = "";
+    document.getElementById("name").focus();
+  });
+})();
+</script>
+</body>
+</html>
