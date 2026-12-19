@@ -1,5 +1,5 @@
 /* Linkup service worker — app shell only. Never caches Supabase/API user data. */
-var VERSION = "linkup-v1";
+var VERSION = "linkup-v2";
 var SHELL = VERSION + "-shell";
 var SHELL_FILES = ["./", "./index.html", "./manifest.webmanifest",
   "./icons/icon-192.png", "./icons/icon-512.png", "./icons/apple-touch-icon.png"];
@@ -20,7 +20,12 @@ function iconResponse(name) {
 self.addEventListener("install", function (e) {
   e.waitUntil(
     caches.open(SHELL).then(function (c) {
-      return Promise.allSettled(SHELL_FILES.map(function (u) { return c.add(u); }));
+      var jobs = SHELL_FILES.map(function (u) {
+        var m = u.match(/icons\/([a-z0-9-]+\.png)$/);
+        if (m && ICON_B64[m[1]]) return c.put(u, iconResponse(m[1]));
+        return c.add(u);
+      });
+      return Promise.allSettled(jobs);
     }).then(function () { return self.skipWaiting(); })
   );
 });
