@@ -365,6 +365,10 @@ html[data-theme="light"] .story-add-ring{background:rgba(0,0,0,.05);border-color
 .comment-author{flex:0 1 auto;gap:8px}
 .person-cover{height:104px;background:linear-gradient(120deg,#e8364f,#7b2ff7 55%,#2563eb);position:relative;overflow:hidden}
 .person-cover::after{content:"✦";position:absolute;right:22px;top:14px;font-size:44px;color:rgba(255,255,255,.35)}
+.person-cover.has-cover::after{display:none}
+.cover-img{width:100%;height:100%;object-fit:cover;display:block}
+.cover-edit-btn{position:absolute;right:12px;bottom:12px;z-index:3;background:rgba(0,0,0,.55);color:#fff;font-size:13px;font-weight:750;padding:8px 13px;border-radius:999px;cursor:pointer;border:1px solid rgba(255,255,255,.35)}
+.cover-remove-btn{position:absolute;left:12px;bottom:12px;z-index:3;background:rgba(0,0,0,.55);color:#ffb3c0;font-size:13px;font-weight:750;padding:8px 13px;border-radius:999px;border:1px solid rgba(255,122,144,.5)}
 .person-head{margin-top:-46px;position:relative;z-index:2;background:none;padding-top:0}
 .person-head .avatar.lg{box-shadow:0 0 0 4px var(--bg),0 0 34px rgba(123,47,247,.45)}
 .person-actions{display:flex;gap:10px;justify-content:center;padding:10px 20px 4px;flex-wrap:wrap}
@@ -689,7 +693,9 @@ var state = {
   quotePost: null,
   editPostId: null, editPostText: "", editPostBusy: false, editPostError: "",
   deleteArmId: null, deleteBusyId: null, postNote: "",
-  myPosts: [], myPostsLoading: false, myPostsError: "", pinBusyId: null
+  myPosts: [], myPostsLoading: false, myPostsError: "", pinBusyId: null,
+  coverUrl: null, coverBusy: false, coverError: "", coverNote: "", coverRemoveArm: false,
+  viewCoverUrl: null, editDraft: null
 };
 var feedChannel = null, msgChannel = null, badgeSeq = 0;
 
@@ -964,7 +970,7 @@ function cleanBody(body){
   var poll = parsePoll(text);
   text = poll ? poll.question : text;
   return text.replace(/\n?\[\[LINKUP_EDITED\]\]\s*$/, "")
-    .replace(/\n?\[\[LINKUP_CHAT(?:IMG|VOICE)\]\]\s*$/, "").trim();
+    .replace(/\n?\[\[LINKUP_(?:CHATIMG|CHATVOICE|COVER)\]\]\s*$/, "").trim();
 }
 /* ---------- Edit / delete your own posts ✏️🗑️ ----------
    Editing rewrites the post row's body and stamps a hidden
@@ -995,7 +1001,8 @@ function rebuildEditedBody(post, newText){
       || text.indexOf("[[LINKUP_EDITED]]") > -1
       || text.indexOf("[[LINKUP_PINNED]]") > -1
       || text.indexOf("[[LINKUP_CHATIMG]]") > -1
-      || text.indexOf("[[LINKUP_CHATVOICE]]") > -1)
+      || text.indexOf("[[LINKUP_CHATVOICE]]") > -1
+      || text.indexOf("[[LINKUP_COVER]]") > -1)
     text += "\u200b"; /* typed markers stay plain text */
   var suffix = postMarkerSuffix(post.body);
   if (!text && postImageUrl(post) && !suffix) text = "📷";
@@ -1379,7 +1386,83 @@ function isStoryPost(row){ return !!parseStory(row && row.body); }
    filtered out of Feed/Explore/Trending/Saved/profile/counts
    exactly like stories, so a chat picture never shows as a post. */
 function isChatImagePost(row){
-  return /\n?\[\[LINKUP_CHAT(?:IMG|VOICE)\]\]\s*$/.test(String((row && row.body) || ""));
+  return /\n?\[\[LINKUP_(?:CHATIMG|CHATVOICE|COVER)\]\]\s*$/.test(String((row && row.body) || ""));
+}
+/* Profile cover photos 🖼️: stored as a hidden post row (image_url
+   holds the picture, body ends [[LINKUP_COVER]]) — same pattern as
+   chat pictures, no schema change. The newest cover row wins;
+   hidden rows are filtered out of Feed/Explore/Trending/Saved/
+   profile post lists/counts/shared links by isChatImagePost, so a
+   cover never shows as a post. Typing the marker yourself in a
+   post/story/edit stays plain text (guarded at send). */
+function isCoverPost(row){
+  return /\n?\[\[LINKUP_COVER\]\]\s*$/.test(String((row && row.body) || ""));
+}
+function coverUrlFromRows(rows){
+  var f = (rows || []).find(function(r){ return isCoverPost(r); });
+  return f ? safeImgUrl(f.image_url) : null;
+}
+async function fetchCoverRows(userId){
+  return sb.from("posts").select("id,body,image_url,created_at")
+    .eq("author_id", userId).ilike("body", "LINKUP_COVER")
+    .order("created_at", { ascending: false }).limit(20);
+}
+async function loadMyCover(){
+  if (!state.me) return;
+  var res = await fetchCoverRows(state.me.id);
+  if (res.error || !res.data) return;
+  var url = coverUrlFromRows(res.data);
+  if (url === state.coverUrl) return;
+  state.coverUrl = url;
+  if (state.tab === "profile" && !state.editing) render();
+}
+function captureEditDraft(){
+  if (!state.editing) return;
+  var n = document.getElementById("edit-name"), b = document.getElementById("edit-bio");
+  if (n || b) state.editDraft = { name: n ? n.value : "", bio: b ? b.value : "" };
+}
+async function changeCover(file){
+  if (!file || state.coverBusy) return;
+  captureEditDraft();
+  state.coverBusy = true; state.coverError = ""; state.coverNote = ""; state.coverRemoveArm = false; render();
+  var dataUrl;
+  try { dataUrl = await compressImage(file, 1280, false); }
+  catch(e){ state.coverBusy = false; state.coverError = e.message; render(); return; }
+  var res = await sb.from("posts")
+    .insert({ author_id: state.me.id, body: "🖼️\n[[LINKUP_COVER]]", image_url: dataUrl })
+    .select().single();
+  if (res.error || !res.data){
+    state.coverBusy = false;
+    state.coverError = "Cover photo did not save — check your connection and try again. Your old cover is unchanged.";
+    render(); return;
+  }
+  state.coverUrl = dataUrl; state.coverNote = "Cover photo updated ✓ Everyone who opens your profile sees it.";
+  /* Best-effort cleanup of older cover rows; the newest wins either way. */
+  var old = await fetchCoverRows(state.me.id);
+  var stale = (old.data || []).filter(function(r){ return isCoverPost(r) && r.id !== res.data.id; });
+  for (var i = 0; i < stale.length; i++)
+    await sb.from("posts").delete().eq("id", stale[i].id).eq("author_id", state.me.id);
+  state.coverBusy = false; render();
+}
+async function removeCover(){
+  if (state.coverBusy) return;
+  captureEditDraft();
+  if (!state.coverRemoveArm){ state.coverRemoveArm = true; render(); return; }
+  state.coverRemoveArm = false; state.coverBusy = true; state.coverError = ""; state.coverNote = ""; render();
+  var res = await fetchCoverRows(state.me.id);
+  var rows = (res.data || []).filter(function(r){ return isCoverPost(r); });
+  var failed = !!res.error;
+  for (var i = 0; i < rows.length; i++){
+    var del = await sb.from("posts").delete().eq("id", rows[i].id).eq("author_id", state.me.id);
+    if (del.error) failed = true;
+  }
+  state.coverBusy = false;
+  if (failed){
+    state.coverError = "Cover photo could not be removed — check your connection and try again.";
+    render(); loadMyCover(); return;
+  }
+  state.coverUrl = null; state.coverNote = "Cover photo removed ✓ Your profile shows the Linkup gradient again.";
+  render();
 }
 function storyIsLive(row, now){
   if (!isStoryPost(row)) return false;
@@ -1705,7 +1788,7 @@ async function createStory(){
     var ta = document.getElementById("story-text"); if (ta) ta.focus();
     return;
   }
-  if (parseStory(text) || text.indexOf("[[LINKUP_CHATIMG]]") > -1 || text.indexOf("[[LINKUP_CHATVOICE]]") > -1) text = text + "\u200b"; /* typed marker stays plain text */
+  if (parseStory(text) || text.indexOf("[[LINKUP_CHATIMG]]") > -1 || text.indexOf("[[LINKUP_CHATVOICE]]") > -1 || text.indexOf("[[LINKUP_COVER]]") > -1) text = text + "\u200b"; /* typed marker stays plain text */
   state.storyText = text; state.storyHint = ""; state.storyBusy = true; render();
   var row = { author_id: state.me.id, body: (text || "📷") + "\n[[LINKUP_STORY]]" };
   var res;
@@ -2105,7 +2188,7 @@ async function loadNotifications(){
     .order("created_at", { ascending: false }).limit(50);
   if (mine.error){ state.notifLoading = false; state.notifError = "Could not load notifications — check your connection and try again."; if (state.tab === "alerts") render(); return false; }
   var myPosts = {}, myStories = {};
-  (mine.data || []).forEach(function(r){ myPosts[r.id] = cleanBody(r.body); if (isStoryPost(r)) myStories[r.id] = true; });
+  (mine.data || []).forEach(function(r){ if (isCoverPost(r)) return; myPosts[r.id] = cleanBody(r.body); if (isStoryPost(r)) myStories[r.id] = true; });
   var ids = Object.keys(myPosts);
   var jobs = [sb.from("follows").select("follower_id,created_at").eq("following_id", state.me.id)
     .order("created_at", { ascending: false }).limit(30),
@@ -2456,7 +2539,7 @@ function startQuoteRepost(id){
 async function createPost(){
   var body = (val("composer") || state.composerText || "").trim(), image = state.composerImage;
   if (state.composerBusy) return;
-  if (parseStory(body) || parseQuote(body) || body.indexOf("[[LINKUP_EDITED]]") > -1 || body.indexOf("[[LINKUP_PINNED]]") > -1 || body.indexOf("[[LINKUP_CHATIMG]]") > -1 || body.indexOf("[[LINKUP_CHATVOICE]]") > -1) body = body + "\u200b"; /* typed markers stay plain text */
+  if (parseStory(body) || parseQuote(body) || body.indexOf("[[LINKUP_EDITED]]") > -1 || body.indexOf("[[LINKUP_PINNED]]") > -1 || body.indexOf("[[LINKUP_CHATIMG]]") > -1 || body.indexOf("[[LINKUP_CHATVOICE]]") > -1 || body.indexOf("[[LINKUP_COVER]]") > -1) body = body + "\u200b"; /* typed markers stay plain text */
   if (state.quotePost && state.pollOpen){
     state.composerText = body;
     state.composerHint = "A repost cannot also be a poll — remove the poll (✕ Remove poll) or cancel the repost (✕), then tap Post.";
@@ -2513,6 +2596,7 @@ async function createPost(){
 }
 async function changeAvatar(file){
   if (!file || state.avatarBusy) return;
+  captureEditDraft();
   state.avatarBusy = true; state.avatarError = ""; render();
   var dataUrl;
   try { dataUrl = await compressImage(file, 512, true); }
@@ -2695,7 +2779,8 @@ function personHtml(){
   var isMe = p.id === state.me.id;
   var h = '<div class="topbar"><button class="back-btn" data-action="back-profile">‹ Back</button>'
     + '<h1>@'+esc(p.username || "profile")+'</h1><span style="width:52px"></span></div>'
-    + '<div class="person-cover" aria-hidden="true"></div>'
+    + '<div class="person-cover'+(safeImgUrl(state.viewCoverUrl) ? " has-cover" : "")+'" aria-hidden="true">'
+    + (safeImgUrl(state.viewCoverUrl) ? '<img class="cover-img" src="'+esc(safeImgUrl(state.viewCoverUrl))+'" alt="">' : '') + '</div>'
     + '<div class="profile-head person-head">'+avatarHtml(p,"lg")
     + '<h2>'+displayName(p)+badge(p,22)+'</h2>'
     + '<div class="handle">@'+esc(p.username || "")+'</div>'
@@ -2730,7 +2815,8 @@ async function loadViewProfile(id){
     sb.from("follows").select("follower_id", { count: "exact", head: true }).eq("following_id", id),
     sb.from("follows").select("following_id", { count: "exact", head: true }).eq("follower_id", id),
     sb.from("follows").select("following_id").eq("follower_id", state.me.id).eq("following_id", id),
-    sb.from("follows").select("follower_id").eq("follower_id", id).eq("following_id", state.me.id)
+    sb.from("follows").select("follower_id").eq("follower_id", id).eq("following_id", state.me.id),
+    fetchCoverRows(id)
   ]);
   if (seq !== viewSeq || state.tab !== "person") return;
   if (!jobs[0].data){
@@ -2759,6 +2845,7 @@ async function loadViewProfile(id){
   state.viewFollowing = !!(jobs[5].data && jobs[5].data.length);
   state.peopleFollowing[id] = state.viewFollowing;
   state.viewFollowsMe = !!(jobs[6].data && jobs[6].data.length);
+  state.viewCoverUrl = coverUrlFromRows((jobs[7] && jobs[7].data) || []);
   if (jobs[1].error) state.viewError = "Posts could not load — check your connection and tap Back, then open this profile again.";
   state.viewLoading = false;
   render();
@@ -2772,7 +2859,7 @@ function openProfile(id){
   clearStoryTimer(); state.storyViewer = null; state.storyDeleteArm = null;
   state.viewProfile = cachedProfile(id) || { id: id };
   state.viewPosts = []; state.viewCounts = { posts: 0, followers: 0, following: 0 };
-  state.viewFollowing = !!state.peopleFollowing[id]; state.viewFollowsMe = false;
+  state.viewFollowing = !!state.peopleFollowing[id]; state.viewFollowsMe = false; state.viewCoverUrl = null;
   state.viewError = ""; state.tab = "person";
   render();
   loadViewProfile(id);
@@ -3848,22 +3935,34 @@ function callsHtml(){
 }
 function profileHtml(){
   var me = state.me;
-  var h = '<div class="profile-head"><div class="avatar-wrap">'+avatarHtml(me,"lg")
+  var cover = safeImgUrl(state.coverUrl);
+  var h = '<div class="person-cover'+(cover ? " has-cover" : "")+'">'
+    + (cover ? '<img class="cover-img" src="'+esc(cover)+'" alt="Your cover photo">' : '')
+    + '<label class="cover-edit-btn" for="cover-input">'+(state.coverBusy ? "Saving cover…" : cover ? "🖼️ Change cover" : "🖼️ Add cover photo")+'</label>'
+    + (cover && !state.coverBusy ? '<button class="cover-remove-btn" data-action="cover-remove">'+(state.coverRemoveArm ? "Remove cover? Tap again" : "✕ Remove")+'</button>' : '')
+    + '</div>'
+    + '<input type="file" id="cover-input" accept="image/*" class="file-input">'
+    + '<div class="profile-head person-head"><div class="avatar-wrap">'+avatarHtml(me,"lg")
     + '<label class="avatar-edit" for="avatar-input" aria-label="Change profile picture">'+(state.avatarBusy ? "…" : "📷")+'</label></div>'
     + '<input type="file" id="avatar-input" accept="image/*" class="file-input">'
     + (state.avatarError ? '<p class="err">'+esc(state.avatarError)+'</p>' : '')
     + '<h2>'+displayName(me)+badge(me,22)+'</h2>'
     + '<div class="handle">@'+esc(me.username)+'</div>'
     + (me.bio ? '<p class="bio">'+esc(me.bio)+'</p>' : '')
+    + (state.coverError ? '<p class="err">'+esc(state.coverError)+'</p>' : '')
+    + (state.coverNote ? '<p class="ok">'+esc(state.coverNote)+'</p>' : '')
     + '<div class="stats"><div><b>'+state.counts.posts+'</b><span>Posts</span></div>'
     + '<div><b>'+state.counts.followers+'</b><span>Followers</span></div>'
     + '<div><b>'+state.counts.following+'</b><span>Following</span></div></div></div>';
   if (state.editing){
+    var draft = state.editDraft || { name: me.display_name || "", bio: me.bio || "" };
     h += '<div class="pad"><label class="btn btn-ghost" for="avatar-input" style="display:block;text-align:center;cursor:pointer">'+(state.avatarBusy ? "Saving picture…" : "📷 Change profile picture")+'</label>'
+      + '<label class="btn btn-ghost" for="cover-input" style="display:block;text-align:center;cursor:pointer;margin-top:10px">'+(state.coverBusy ? "Saving cover…" : cover ? "🖼️ Change cover photo" : "🖼️ Add cover photo")+'</label>'
+      + (cover && !state.coverBusy ? '<button class="btn btn-ghost" data-action="cover-remove" style="color:#ff7a90">'+(state.coverRemoveArm ? "Remove cover? Tap again" : "✕ Remove cover photo")+'</button>' : '')
       + '<label class="lbl">Display name</label>'
-      + '<input class="field" id="edit-name" maxlength="60" value="'+esc(me.display_name || "")+'">'
+      + '<input class="field" id="edit-name" maxlength="60" value="'+esc(draft.name)+'">'
       + '<label class="lbl">Bio</label>'
-      + '<textarea class="field" id="edit-bio" rows="3" maxlength="300">'+esc(me.bio || "")+'</textarea>'
+      + '<textarea class="field" id="edit-bio" rows="3" maxlength="300">'+esc(draft.bio)+'</textarea>'
       + (state.editError ? '<p class="err">'+esc(state.editError)+'</p>' : '')
       + '<button class="btn btn-purple" data-action="save-profile">Save changes</button>'
       + '<button class="btn btn-ghost" data-action="cancel-edit">Cancel</button></div>';
@@ -3871,6 +3970,7 @@ function profileHtml(){
     if (state.profileSaved) h += '<p class="ok pad">Profile saved ✓</p>';
     h += themeGridHtml()
       + '<button class="menu-row" data-action="edit-profile"><span>✏️ Edit Profile</span><span>›</span></button>'
+      + '<label class="menu-row" for="cover-input" style="cursor:pointer"><span>🖼️ Cover photo</span><span class="post-meta">'+(cover ? "Change ›" : "Add ›")+'</span></label>'
       + '<button class="menu-row" data-action="open-saved"><span>🔖 Saved Posts</span><span class="post-meta">'+state.savedIds.length+' ›</span></button>'
       + '<div class="menu-row"><span>⚙️ Settings</span><span class="post-meta">Phase 2</span></div>'
       + '<div class="menu-row"><span>🛡️ Privacy &amp; Security</span><span class="post-meta">Phase 2</span></div>'
@@ -3913,16 +4013,16 @@ async function saveProfile(){
     state.me = Object.assign({}, state.me,
       { display_name: val("edit-name").trim(), bio: val("edit-bio").trim() });
     if (state.session){ state.session.display_name = state.me.display_name; storeTestSession(state.session); }
-    state.editing = false; state.profileSaved = true; state.editError = ""; render(); return;
+    state.editing = false; state.editDraft = null; state.profileSaved = true; state.editError = ""; render(); return;
   }
-  state.me = res.data; state.editing = false; state.profileSaved = true; state.editError = ""; render();
+  state.me = res.data; state.editing = false; state.editDraft = null; state.profileSaved = true; state.editError = ""; render();
 }
 
 /* ---------- App flow ---------- */
 function enterApp(){
   state.tab = "feed"; /* Feed first, like Instagram */
   loadSavedIds(); loadFeedMode(); loadTheme(); loadStorySeen(); readSharedPostParam(); render();
-  loadBerrySuggestion(); loadFeed().then(maybeOpenSharedPost); loadStories(); loadNotifications(); loadFollowingIds(); loadChatUnread();
+  loadBerrySuggestion(); loadFeed().then(maybeOpenSharedPost); loadStories(); loadNotifications(); loadFollowingIds(); loadChatUnread(); loadMyCover();
   if (feedChannel) sb.removeChannel(feedChannel);
   feedChannel = sb.channel("feed-live")
     .on("postgres_changes", { event: "*", schema: "public", table: "posts" }, function(){ loadFeed(); loadStories(); })
@@ -3931,14 +4031,14 @@ function enterApp(){
 }
 function switchTab(tab){
   if (tab !== "feed" && state.storyViewer){ clearStoryTimer(); state.storyViewer = null; state.storyDeleteArm = null; }
-  state.tab = tab; state.profileSaved = false; state.deleteArmId = null; state.postNote = "";
+  state.tab = tab; state.profileSaved = false; state.deleteArmId = null; state.postNote = ""; state.coverRemoveArm = false;
   if (tab !== "feed" && tab !== "profile") state.themeNote = "";
   if (tab !== "chats"){ stopTypingSignal(); state.typingFrom = null; cancelVoiceRecording(); state.activeConv = null; state.msgImage = null; state.msgImagePostId = null; state.msgImageView = null; state.msgVoice = null; state.msgVoicePostId = null; state.msgVoiceDur = 0; }
   render();
   if (tab === "feed"){ loadBerrySuggestion(); loadFeed(); loadStories(); loadNotifications(); loadFollowingIds(); }
   if (tab === "chats" && !state.activeConv) loadConversations().then(render);
   if (tab === "people") loadPeople(state.peopleSearch);
-  if (tab === "profile"){ loadCounts(); loadMyPosts(); }
+  if (tab === "profile"){ loadCounts(); loadMyPosts(); loadMyCover(); }
 }
 
 app.addEventListener("click", function(e){
@@ -4115,14 +4215,16 @@ app.addEventListener("click", function(e){
   else if (action === "msg-edit-cancel") cancelEditMsg();
   else if (action === "msg-edit-save") saveEditMsg(id);
   else if (action === "msg-delete") deleteOwnMsg(id);
-  else if (action === "edit-profile"){ state.editing = true; state.profileSaved = false; render(); }
-  else if (action === "cancel-edit"){ state.editing = false; render(); }
+  else if (action === "cover-remove") removeCover();
+  else if (action === "edit-profile"){ state.editing = true; state.profileSaved = false; state.editDraft = { name: state.me.display_name || "", bio: state.me.bio || "" }; render(); }
+  else if (action === "cancel-edit"){ state.editing = false; state.editDraft = null; state.coverRemoveArm = false; render(); }
   else if (action === "save-profile") saveProfile();
 });
 app.addEventListener("input", function(e){
   if (e.target.id === "msg-input"){ state.msgDraft = e.target.value; noteTypingInput(e.target.value); }
   if (e.target.id === "edit-post-input") state.editPostText = e.target.value;
   if (e.target.id === "edit-msg-input") state.editMsgText = e.target.value;
+  if (e.target.id === "edit-name" || e.target.id === "edit-bio") captureEditDraft();
   if (e.target.id === "f-username") state.authForm.username = e.target.value;
   if (e.target.id === "f-email") state.authForm.email = e.target.value;
   if (e.target.id === "composer"){
@@ -4189,6 +4291,7 @@ app.addEventListener("change", async function(e){
     render();
   }
   if (e.target.id === "avatar-input" && e.target.files && e.target.files[0]) changeAvatar(e.target.files[0]);
+  if (e.target.id === "cover-input" && e.target.files && e.target.files[0]){ var cf = e.target.files[0]; e.target.value = ""; changeCover(cf); }
   if (e.target.id === "msg-image-input" && e.target.files && e.target.files[0]){
     if (state.msgVoice){
       state.chatsError = "Send or remove the voice note first, then attach a picture 📷";
