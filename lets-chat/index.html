@@ -75,6 +75,18 @@ input,textarea{font:inherit;color:var(--text);min-height:36px}
 .post-name{font-weight:750;font-size:15.5px;display:flex;align-items:center;gap:5px;flex-wrap:wrap;letter-spacing:-.02em}
 .post-meta{color:var(--muted);font-size:12.5px;margin-top:1px}
 .post-body{font-size:15.5px;line-height:1.6;white-space:pre-wrap;word-break:break-word;color:#ececf1}
+.post-bg{border-radius:18px;padding:36px 22px;text-align:center;font-size:23px;font-weight:800;line-height:1.35;color:#fff;min-height:152px;display:flex;align-items:center;justify-content:center;text-shadow:0 1px 10px rgba(0,0,0,.35);box-shadow:inset 0 0 0 1px rgba(255,255,255,.14),0 10px 26px rgba(0,0,0,.28)}
+.post-bg.post-bg-long{font-size:17px;min-height:112px;padding:26px 20px}
+.post-bg .hashlink{color:#fff;text-decoration:underline;text-underline-offset:3px;font:inherit}
+.bg-picker{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px}
+.bg-picker-label{font-size:12.5px;font-weight:750;color:var(--muted)}
+.bg-swatch{width:34px;height:34px;border-radius:50%;border:2px solid rgba(255,255,255,.22);box-shadow:0 4px 12px rgba(0,0,0,.3);transition:transform .15s ease}
+.bg-swatch:hover{transform:scale(1.1)}
+.bg-swatch.selected{border-color:#fff;box-shadow:0 0 0 3px rgba(255,255,255,.35),0 4px 12px rgba(0,0,0,.3);transform:scale(1.12)}
+.bg-none{width:34px;height:34px;border-radius:50%;border:2px dashed rgba(255,255,255,.35);color:var(--muted);font-size:14px;display:grid;place-items:center}
+.bg-none.selected{border-style:solid;border-color:#fff;color:#fff}
+.composer textarea.has-bg{border-radius:16px;padding:26px 18px;text-align:center;font-size:20px;font-weight:800;line-height:1.4;color:#fff;text-shadow:0 1px 10px rgba(0,0,0,.35);min-height:104px}
+.composer textarea.has-bg::placeholder{color:rgba(255,255,255,.85)}
 .post-actions{display:flex;gap:8px;margin-top:14px;padding-top:10px;border-top:1px solid rgba(255,255,255,.06);color:var(--muted);font-size:14px;font-weight:600}
 .post-actions button{color:inherit;display:flex;gap:6px;align-items:center;padding:7px 13px;border-radius:999px;background:rgba(255,255,255,.04)}
 .post-actions button.liked{color:#fff;background:linear-gradient(90deg,rgba(232,54,79,.85),rgba(123,47,247,.85))}
@@ -719,7 +731,7 @@ var state = {
   deleteMsgArmId: null, deleteMsgBusyId: null, msgNote: "",
   counts: { posts: 0, followers: 0, following: 0 },
   editing: false, profileSaved: false, editError: "",
-  composerImage: null, composerBusy: false, composerText: "", composerHint: "", avatarBusy: false, avatarError: "",
+  composerImage: null, composerBusy: false, composerText: "", composerHint: "", composerBg: null, avatarBusy: false, avatarError: "",
   notifications: [], notifUnread: 0, notifLoading: false, notifError: "", notifSeenBefore: null,
   exploreQuery: "", explorePeople: [], explorePosts: [], exploreLoading: false,
   exploreError: "", exploreSearched: false, trendingTags: [],
@@ -1009,6 +1021,47 @@ function quoteCardHtml(q, openable){
     ? '<button class="quote-card" data-action="quote-open" data-id="'+esc(q.origId)+'" aria-label="Open quoted post by @'+esc(q.username)+'">'+inner+'</button>'
     : '<div class="quote-card">'+inner+'</div>';
 }
+/* ---------- Colour-background posts 🎨 ----------
+   Pick a gradient in the composer and a short text post lands as a
+   big bold card (like Facebook coloured posts). Stored as a hidden
+   [[LINKUP_BG:id]] marker at the end of the body — no schema
+   change; it stacks with edited/pinned, and typing the marker
+   yourself stays plain text. Text only: no picture/poll/repost. */
+var POST_BGS = [
+  { id: "sunset", label: "🌇 Sunset", css: "linear-gradient(135deg,#f83600,#f9d423)" },
+  { id: "royal", label: "👑 Royal", css: "linear-gradient(135deg,#41295a,#8e2de2)" },
+  { id: "ocean", label: "🌊 Ocean", css: "linear-gradient(135deg,#0f2027,#2c9db8)" },
+  { id: "fire", label: "🔥 Fire", css: "linear-gradient(135deg,#8e0e00,#e52d27)" },
+  { id: "forest", label: "🌿 Forest", css: "linear-gradient(135deg,#134e5e,#1d976c)" },
+  { id: "gold", label: "✨ Gold", css: "linear-gradient(135deg,#141414,#8a6d1f 55%,#d4af37)" }
+];
+function postBgById(id){
+  for (var i = 0; i < POST_BGS.length; i++) if (POST_BGS[i].id === id) return POST_BGS[i];
+  return null;
+}
+function parsePostBg(body){
+  var m = stripPinnedMarker(body).match(/\n?\[\[LINKUP_BG:([a-z]+)\]\]\s*$/);
+  return m ? postBgById(m[1]) : null;
+}
+function postBgCardHtml(post, extra){
+  var bg = parsePostBg(post.body), text = cleanBody(post.body);
+  if (!bg || !text || text === "📷") return null;
+  return '<p class="post-body post-bg' + (text.length > 130 ? " post-bg-long" : "")
+    + '" style="background:' + bg.css + '">' + richText(text) + (extra || "") + '</p>';
+}
+function composerBgHtml(){
+  var sel = state.composerBg;
+  return '<div class="bg-picker" role="group" aria-label="Post background colour">'
+    + '<span class="bg-picker-label">🎨 Background</span>'
+    + '<button class="bg-none' + (!sel ? " selected" : "") + '" data-action="post-bg" data-bg="" aria-pressed="' + (!sel) + '" aria-label="No background">✕</button>'
+    + POST_BGS.map(function(b){
+        return '<button class="bg-swatch' + (sel === b.id ? " selected" : "") + '" style="background:' + b.css
+          + '" data-action="post-bg" data-bg="' + b.id + '" aria-pressed="' + (sel === b.id)
+          + '" aria-label="' + b.label + ' background" title="' + b.label + '"></button>';
+      }).join("")
+    + (sel && postBgById(sel) ? '<span class="bg-picker-label">' + postBgById(sel).label + '</span>' : '')
+    + '</div>';
+}
 function cleanBody(body){
   body = stripPinnedMarker(body);
   var story = parseStory(body);
@@ -1017,7 +1070,8 @@ function cleanBody(body){
   if (quote) text = quote.text;
   var poll = parsePoll(text);
   text = poll ? poll.question : text;
-  return text.replace(/\n?\[\[LINKUP_EDITED\]\]\s*$/, "")
+  return text.replace(/\n?\[\[LINKUP_BG:[a-z]+\]\]\s*$/, "")
+    .replace(/\n?\[\[LINKUP_EDITED\]\]\s*$/, "")
     .replace(/\n?\[\[LINKUP_(?:CHATIMG|CHATVOICE|COVER|NOTE)\]\]\s*$/, "").trim();
 }
 /* ---------- Edit / delete your own posts ✏️🗑️ ----------
@@ -1031,6 +1085,8 @@ function postMarkerSuffix(body){
   if (parseQuote(text) && (m = text.match(/\n?(\[\[LINKUP_QUOTE:[^\]]+\]\])\s*$/)))
     return "\n" + m[1];
   if (parsePoll(text) && (m = text.match(/\n?(\[\[LINKUP_POLL:[^\]]+\]\])\s*$/)))
+    return "\n" + m[1];
+  if (parsePostBg(text) && (m = text.match(/\n?(\[\[LINKUP_BG:[a-z]+\]\])\s*$/)))
     return "\n" + m[1];
   return "";
 }
@@ -1051,7 +1107,8 @@ function rebuildEditedBody(post, newText){
       || text.indexOf("[[LINKUP_CHATIMG]]") > -1
       || text.indexOf("[[LINKUP_CHATVOICE]]") > -1
       || text.indexOf("[[LINKUP_COVER]]") > -1
-      || text.indexOf("[[LINKUP_NOTE]]") > -1)
+      || text.indexOf("[[LINKUP_NOTE]]") > -1
+      || text.indexOf("[[LINKUP_BG:") > -1)
     text += "\u200b"; /* typed markers stay plain text */
   var suffix = postMarkerSuffix(post.body);
   if (!text && postImageUrl(post) && !suffix) text = "📷";
@@ -2388,11 +2445,12 @@ function postHtml(post, rank){
         ? '<div class="edit-post-box"><textarea id="edit-post-input" maxlength="2000" aria-label="Edit your post">'+esc(state.editPostText)+'</textarea>'
           + (parsePoll(post.body) ? '<p class="edit-post-note">📊 Poll options stay the same — you are editing the question.</p>' : '')
           + (parseQuote(post.body) ? '<p class="edit-post-note">🔁 The quoted card stays — you are editing your comment above it.</p>' : '')
+          + (parsePostBg(post.body) ? '<p class="edit-post-note">🎨 The colour background stays.</p>' : '')
           + (state.editPostError ? '<p class="edit-post-error">'+esc(state.editPostError)+'</p>' : '')
           + '<div class="edit-post-row"><button class="edit-cancel-btn" data-action="edit-post-cancel">Cancel</button>'
           + '<button class="edit-save-btn" data-action="edit-post-save" data-id="'+post.id+'" '+(state.editPostBusy ? "disabled" : "")+'>'
           + (state.editPostBusy ? "Saving…" : "Save ✓")+'</button></div></div>'
-        : ((cleanBody(post.body) && !(img && cleanBody(post.body) === "📷")) ? '<p class="post-body">'+richText(cleanBody(post.body))+'</p>' : ''))
+        : (postBgCardHtml(post) || ((cleanBody(post.body) && !(img && cleanBody(post.body) === "📷")) ? '<p class="post-body">'+richText(cleanBody(post.body))+'</p>' : '')))
     + (img ? '<img class="post-img" src="'+esc(img)+'" alt="Post picture" loading="lazy">' : '')
     + pollHtml(post)
     + (parseQuote(post.body) ? quoteCardHtml(parseQuote(post.body), true) : '')
@@ -2490,7 +2548,8 @@ function feedHtml(){
     + storyRailHtml()
     + storyEditorHtml()
     + suggestedHtml()
-    + '<div class="composer"><textarea id="composer" placeholder="What\'s happening, '+displayName(state.me)+'? Type @ to mention" maxlength="2000">'+esc(state.composerText)+'</textarea>'
+    + '<div class="composer"><textarea id="composer"' + (state.composerBg && postBgById(state.composerBg) ? ' class="has-bg" style="background:' + postBgById(state.composerBg).css + '"' : '') + ' placeholder="What\'s happening, '+displayName(state.me)+'? Type @ to mention" maxlength="2000">'+esc(state.composerText)+'</textarea>'
+    + composerBgHtml()
     + (state.composerImage ? '<div class="composer-preview"><img src="'+esc(state.composerImage)+'" alt="Picture to post">'
         + '<button class="preview-remove" data-action="remove-post-image" aria-label="Remove picture">×</button></div>' : '')
     + (state.quotePost ? '<div class="quote-banner"><span class="quote-tag">🔁 Reposting — add your take above (optional), then tap Post</span>'
@@ -2761,7 +2820,7 @@ function exploreHtml(){
         + '<span class="post-meta" style="display:block">@'+esc(a.username||"")+' · '+timeAgo(post.created_at)
         + ' · ♥ '+post.like_count+' · 💬 '+post.comment_count
         + (reactionSummary(post) ? ' · '+reactionSummary(post) : '')+'</span></span></button>'
-        + ((cleanBody(post.body) && !(img && cleanBody(post.body) === "📷")) ? '<span class="post-body" style="display:block">'+richText(cleanBody(post.body))+(post.poll ? ' <span class="poll-tag">📊 Poll · '+post.poll.total+' votes — tap to vote</span>' : '')+'</span>' : '')
+        + (postBgCardHtml(post) || ((cleanBody(post.body) && !(img && cleanBody(post.body) === "📷")) ? '<span class="post-body" style="display:block">'+richText(cleanBody(post.body))+(post.poll ? ' <span class="poll-tag">📊 Poll · '+post.poll.total+' votes — tap to vote</span>' : '')+'</span>' : ''))
         + (img ? '<img class="explore-thumb" src="'+esc(img)+'" alt="Post picture" loading="lazy">' : '')
         + '<span class="post-actions explore-save"><button class="save-btn'+(isSaved(post.id)?" saved":"")+'" data-action="save-toggle" data-id="'+post.id+'">'+(isSaved(post.id)?"🔖 Saved ✓":"🔖 Save")+'</button></span>'
         + '</div>';
@@ -2941,7 +3000,16 @@ function startQuoteRepost(id){
 async function createPost(){
   var body = (val("composer") || state.composerText || "").trim(), image = state.composerImage;
   if (state.composerBusy) return;
-  if (parseStory(body) || parseQuote(body) || body.indexOf("[[LINKUP_EDITED]]") > -1 || body.indexOf("[[LINKUP_PINNED]]") > -1 || body.indexOf("[[LINKUP_CHATIMG]]") > -1 || body.indexOf("[[LINKUP_CHATVOICE]]") > -1 || body.indexOf("[[LINKUP_COVER]]") > -1 || body.indexOf("[[LINKUP_NOTE]]") > -1) body = body + "\u200b"; /* typed markers stay plain text */
+  if (parseStory(body) || parseQuote(body) || body.indexOf("[[LINKUP_EDITED]]") > -1 || body.indexOf("[[LINKUP_PINNED]]") > -1 || body.indexOf("[[LINKUP_CHATIMG]]") > -1 || body.indexOf("[[LINKUP_CHATVOICE]]") > -1 || body.indexOf("[[LINKUP_COVER]]") > -1 || body.indexOf("[[LINKUP_NOTE]]") > -1 || body.indexOf("[[LINKUP_BG:") > -1) body = body + "\u200b"; /* typed markers stay plain text */
+  if (state.composerBg && postBgById(state.composerBg)){
+    var bgBlock = image ? "A colour background is for text only — remove the picture (×) or tap ✕ on 🎨 Background, then tap Post."
+      : state.pollOpen ? "A colour background cannot also be a poll — remove the poll (✕ Remove poll) or tap ✕ on 🎨 Background, then tap Post."
+      : state.quotePost ? "A colour background cannot also be a repost — cancel the repost (✕) or tap ✕ on 🎨 Background, then tap Post."
+      : !body ? "Write your post above, then tap Post — it will land on the " + postBgById(state.composerBg).label + " background 🎨"
+      : body.length > 280 ? "Colour-background posts are short and bold — shorten it to 280 characters (yours is " + body.length + ") or tap ✕ on 🎨 Background for a normal post."
+      : "";
+    if (bgBlock){ state.composerText = body; state.composerHint = bgBlock; render(); return; }
+  }
   if (state.quotePost && state.pollOpen){
     state.composerText = body;
     state.composerHint = "A repost cannot also be a poll — remove the poll (✕ Remove poll) or cancel the repost (✕), then tap Post.";
@@ -2974,7 +3042,7 @@ async function createPost(){
   state.composerBusy = true; render();
   var sendBody = state.quotePost
     ? (body ? body + "\n" : "") + state.quotePost.marker
-    : body;
+    : (state.composerBg && postBgById(state.composerBg) ? body + "\n[[LINKUP_BG:" + state.composerBg + "]]" : body);
   var row = { author_id: state.me.id, body: sendBody || "📷" };
   var res;
   try {
@@ -2992,7 +3060,7 @@ async function createPost(){
     state.composerHint = "Post did not go through (" + res.error.message + "). Your text and picture are still here — check connection and tap Post again.";
     render(); return;
   }
-  state.composerText = ""; state.composerImage = null; state.feedError = ""; state.quotePost = null;
+  state.composerText = ""; state.composerImage = null; state.feedError = ""; state.quotePost = null; state.composerBg = null;
   state.pollOpen = false; state.pollOptions = ["", ""];
   await loadFeed(); render();
 }
@@ -4547,6 +4615,16 @@ app.addEventListener("click", function(e){
   else if (action === "edit-post-save") saveEditPost(id);
   else if (action === "delete-post") deleteOwnPost(id);
   else if (action === "pin-post") togglePinPost(id);
+  else if (action === "post-bg"){
+    state.composerText = val("composer") || state.composerText;
+    var bgId = btn.getAttribute("data-bg") || "";
+    state.composerBg = (!bgId || state.composerBg === bgId) ? null : (postBgById(bgId) ? bgId : null);
+    state.composerHint = state.composerBg
+      ? postBgById(state.composerBg).label + " background on 🎨 Write something short and bold, then tap Post."
+      : "";
+    render();
+    var cb = document.getElementById("composer"); if (cb) cb.focus();
+  }
   else if (action === "quote-cancel"){ state.quotePost = null; state.composerText = val("composer") || state.composerText; render(); }
   else if (action === "quote-open"){
     state.pendingPostId = id; state.viewProfile = null; state.tab = "feed"; render();
