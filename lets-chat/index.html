@@ -175,7 +175,7 @@ label.attach-btn,label.avatar-edit{cursor:pointer;-webkit-tap-highlight-color:tr
 .explore-post{display:block;width:calc(100% - 32px);text-align:left;background:var(--card);border:1px solid rgba(255,255,255,.08);border-radius:var(--radius);padding:15px 17px;margin:0 16px 12px;box-shadow:var(--shadow)}
 .explore-post .post-body{margin-top:8px}
 .explore-thumb{width:100%;max-height:240px;object-fit:cover;border-radius:14px;display:block;margin-top:10px}
-.post-actions .save-btn{margin-left:auto}
+.post-actions .share-btn{margin-left:auto}
 .post-actions button.saved{color:#fff;background:linear-gradient(90deg,rgba(123,47,247,.9),rgba(91,140,255,.9))}
 .explore-save{margin-top:12px}
 .feed-tabs{display:flex;gap:8px;margin:2px 16px 16px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);border-radius:999px;padding:5px}
@@ -184,6 +184,10 @@ label.attach-btn,label.avatar-edit{cursor:pointer;-webkit-tap-highlight-color:tr
 .feed-tabs .tab-count{font-size:11.5px;font-weight:650;opacity:.85;margin-left:4px}
 .top-rank{display:inline-block;background:linear-gradient(90deg,rgba(232,54,79,.9),rgba(123,47,247,.9));color:#fff;font-size:11.5px;font-weight:800;border-radius:999px;padding:3px 9px;margin-bottom:10px}
 .saved-note{padding-top:2px}
+.share-banner{display:flex;gap:10px;align-items:center;margin:0 16px 14px;padding:12px 15px;border-radius:16px;background:linear-gradient(160deg,rgba(232,54,79,.18),rgba(123,47,247,.18));border:1px solid rgba(232,54,79,.4);font-size:14px;font-weight:650;line-height:1.45}
+.share-banner span{flex:1}
+.share-banner button{color:var(--muted);font-size:16px;padding:2px 6px}
+.post-highlight{border-color:rgba(232,54,79,.75)!important;box-shadow:0 0 0 2px rgba(232,54,79,.45),var(--shadow)!important}
 .pwa-hint{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom,0px));width:min(448px,calc(100% - 24px));z-index:60;background:rgba(20,16,30,.94);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border:1px solid rgba(255,255,255,.14);border-radius:18px;padding:14px 16px;box-shadow:0 18px 44px rgba(0,0,0,.55);display:flex;gap:12px;align-items:center;animation:rise .45s ease both}
 .pwa-hint img{width:46px;height:46px;border-radius:12px;flex-shrink:0}
 .pwa-hint .t{font-weight:800;font-size:15px}
@@ -527,7 +531,8 @@ var state = {
   stories: [], storiesLoading: false, storiesError: "", storySeen: {},
   storyOpen: false, storyText: "", storyImage: null, storyBusy: false,
   storyHint: "", storyViewer: null, storyNote: "", storyDeleteArm: null,
-  storyDeleting: false, storyViewerNote: "", storyDeletedIds: {}
+  storyDeleting: false, storyViewerNote: "", storyDeletedIds: {},
+  shareBanner: "", pendingPostId: null, highlightPostId: null
 };
 var feedChannel = null, msgChannel = null, badgeSeq = 0;
 
@@ -1362,7 +1367,7 @@ function postHtml(post, rank){
   var a = post.author || {};
   var img = postImageUrl(post);
   var saved = isSaved(post.id);
-  var s = '<article class="post">' + (rank ? '<span class="top-rank">🔥 #'+rank+' on Linkup</span>' : '') + '<div class="post-head">'+avatarHtml(a)+'<div>'
+  var s = '<article class="post'+(state.highlightPostId === post.id ? ' post-highlight' : '')+'" data-post-anchor="'+post.id+'">' + (rank ? '<span class="top-rank">🔥 #'+rank+' on Linkup</span>' : '') + '<div class="post-head">'+avatarHtml(a)+'<div>'
     + '<div class="post-name">'+displayName(a)+badge(a)+'</div>'
     + '<div class="post-meta">@'+esc(a.username||"")+' · '+timeAgo(post.created_at)+'</div></div></div>'
     + ((cleanBody(post.body) && !(img && post.body === "📷")) ? '<p class="post-body">'+richText(cleanBody(post.body))+'</p>' : '')
@@ -1372,6 +1377,7 @@ function postHtml(post, rank){
     + '<div class="post-actions">'
     + '<button class="'+(post.liked_by_me?"liked":"")+'" data-action="like" data-id="'+post.id+'">'+(post.liked_by_me?"♥":"♡")+' '+post.like_count+'</button>'
     + '<button data-action="comments" data-id="'+post.id+'">💬 '+post.comment_count+'</button>'
+    + '<button class="share-btn" data-action="share-post" data-id="'+post.id+'" aria-label="Share this post">🔗 Share</button>'
     + '<button class="save-btn'+(saved?" saved":"")+'" data-action="save-toggle" data-id="'+post.id+'" aria-label="'+(saved?"Remove from saved posts":"Save this post")+'">'+(saved?"🔖 Saved ✓":"🔖 Save")+'</button>'
     + '</div>';
   if (state.openComments === post.id){
@@ -1432,6 +1438,7 @@ function feedHtml(){
     + '<button class="bell-btn" data-action="open-alerts" aria-label="Notifications">🔔'
     + (state.notifUnread ? '<span class="bell-count">'+(state.notifUnread > 9 ? "9+" : state.notifUnread)+'</span>' : '')
     + '</button></div></div>'
+    + shareBannerHtml()
     + storyRailHtml()
     + storyEditorHtml()
     + suggestedHtml()
@@ -1889,6 +1896,95 @@ async function addComment(id){
   if (state.tab === "saved") loadSavedPosts();
 }
 
+/* ---------- Share posts 🔗 ----------
+   Every post gets a real link (?post=<id>). Sharing uses the phone's
+   share sheet when available, otherwise copies the link. Opening a
+   shared link lands on Feed with that post highlighted and its
+   comments open — even if the post is older than the feed window. */
+function postShareUrl(id){
+  return location.origin + location.pathname + "?post=" + encodeURIComponent(id);
+}
+function shareBannerHtml(){
+  if (!state.shareBanner) return "";
+  return '<div class="share-banner"><span>'+esc(state.shareBanner)+'</span>'
+    + '<button data-action="dismiss-share-banner" aria-label="Dismiss">✕</button></div>';
+}
+function shareFeedback(id, label){
+  var btns = document.querySelectorAll('[data-action="share-post"][data-id="'+id+'"]');
+  btns.forEach(function(b){
+    if (!b.getAttribute("data-label")) b.setAttribute("data-label", b.textContent);
+    b.textContent = label;
+    setTimeout(function(){ if (b.isConnected) b.textContent = b.getAttribute("data-label"); }, 2600);
+  });
+}
+async function sharePost(id){
+  if (String(id).indexOf("local-") === 0){ shareFeedback(id, "Post it first 🙏"); return; }
+  var post = null;
+  [state.posts, state.savedPosts, state.explorePosts].forEach(function(list){
+    if (!post) post = list.find(function(x){ return String(x.id) === String(id); }) || null;
+  });
+  var url = postShareUrl(id);
+  var who = post && post.author ? "@" + (post.author.username || "someone") : "someone";
+  var snippet = post ? cleanBody(post.body).slice(0, 120) : "";
+  var text = "Check out " + who + "'s post on Linkup" + (snippet ? ": \u201C" + snippet + "\u201D" : "");
+  if (navigator.share){
+    try { await navigator.share({ title: "Linkup", text: text, url: url }); return; }
+    catch(e){ if (e && e.name === "AbortError") return; /* fall through to copy */ }
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    shareFeedback(id, "🔗 Link copied ✓");
+  } catch(e){
+    window.prompt("Copy this post link:", url);
+  }
+}
+function readSharedPostParam(){
+  try {
+    var q = new URLSearchParams(location.search).get("post");
+    if (!q && location.hash.indexOf("#post=") === 0) q = decodeURIComponent(location.hash.slice(6));
+    if (q) state.pendingPostId = q;
+  } catch(e){}
+}
+async function maybeOpenSharedPost(){
+  var id = state.pendingPostId;
+  if (!id || !state.me) return;
+  state.pendingPostId = null;
+  try { history.replaceState(null, "", location.pathname); } catch(e){}
+  var post = state.posts.find(function(x){ return String(x.id) === String(id); });
+  if (!post){
+    var res = await sb.from("posts").select("*, author:profiles!posts_author_id_fkey(*)")
+      .eq("id", id).maybeSingle();
+    if (!res.data || isStoryPost(res.data)){
+      state.shareBanner = "🔗 That shared post could not be found — it may have been deleted.";
+      if (state.tab === "feed") render();
+      return;
+    }
+    var both = await Promise.all([
+      sb.from("post_likes").select("post_id,user_id").eq("post_id", id),
+      sb.from("post_comments").select("post_id,author_id,body,created_at").eq("post_id", id)
+    ]);
+    post = enrichPosts([res.data], both[0].data || [], both[1].data || [])[0];
+    state.posts = [post].concat(state.posts);
+  }
+  state.feedMode = "foryou";
+  safeStorage.setItem(feedModeKey(), state.feedMode);
+  state.tab = "feed";
+  state.highlightPostId = post.id;
+  state.shareBanner = "🔗 Shared post by @" + ((post.author && post.author.username) || "someone") + " — like it, react, or join the comments below.";
+  state.openComments = null;
+  render();
+  showComments(post.id);
+  setTimeout(function(){
+    var el = document.querySelector('[data-post-anchor="'+post.id+'"]');
+    if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, 400);
+  setTimeout(function(){
+    state.highlightPostId = null;
+    var el = document.querySelector('[data-post-anchor="'+post.id+'"]');
+    if (el) el.classList.remove("post-highlight");
+  }, 6000);
+}
+
 /* ---------- People / follows ---------- */
 function peopleHtml(){
   var h = '<div class="topbar"><h1>People</h1></div>'
@@ -2154,8 +2250,8 @@ async function saveProfile(){
 /* ---------- App flow ---------- */
 function enterApp(){
   state.tab = "feed"; /* Feed first, like Instagram */
-  loadSavedIds(); loadFeedMode(); loadTheme(); loadStorySeen(); render();
-  loadBerrySuggestion(); loadFeed(); loadStories(); loadNotifications(); loadFollowingIds();
+  loadSavedIds(); loadFeedMode(); loadTheme(); loadStorySeen(); readSharedPostParam(); render();
+  loadBerrySuggestion(); loadFeed().then(maybeOpenSharedPost); loadStories(); loadNotifications(); loadFollowingIds();
   if (feedChannel) sb.removeChannel(feedChannel);
   feedChannel = sb.channel("feed-live")
     .on("postgres_changes", { event: "*", schema: "public", table: "posts" }, function(){ loadFeed(); loadStories(); })
@@ -2258,6 +2354,8 @@ app.addEventListener("click", function(e){
   }
   else if (action === "poll-vote") votePoll(id, Number(btn.getAttribute("data-opt")));
   else if (action === "react") reactToPost(id, btn.getAttribute("data-react"));
+  else if (action === "share-post") sharePost(id);
+  else if (action === "dismiss-share-banner"){ state.shareBanner = ""; render(); }
   else if (action === "like") toggleLike(id);
   else if (action === "comments") showComments(id);
   else if (action === "add-comment") addComment(id);
