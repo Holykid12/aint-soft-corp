@@ -322,6 +322,22 @@ html[data-theme="light"] .story-add-ring{background:rgba(0,0,0,.05);border-color
 .follows-you{display:inline-block;margin-top:9px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);color:var(--muted);font-size:12px;font-weight:700;border-radius:999px;padding:4px 11px}
 .joined{color:var(--muted);font-size:13px;margin-top:8px}
 html[data-theme="light"] .follows-you{background:rgba(0,0,0,.05);border-color:rgba(0,0,0,.08)}
+/* ---------- Chat message reactions 💬 ---------- */
+.msg-wrap{max-width:84%;display:flex;flex-direction:column}
+.msg-wrap.me{align-self:flex-end;align-items:flex-end}
+.msg-wrap.them{align-self:flex-start;align-items:flex-start}
+.msg-wrap .bubble{max-width:100%}
+.msg-react-row{display:flex;gap:6px;flex-wrap:wrap;margin-top:5px}
+.msg-wrap.me .msg-react-row{justify-content:flex-end}
+.msg-react-pill{display:flex;align-items:center;gap:4px;padding:4px 10px;min-height:28px;border-radius:999px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);font-size:14px;line-height:1;color:var(--muted)}
+.msg-react-pill .rc{font-size:12px;font-weight:750}
+.msg-react-pill.mine{background:linear-gradient(90deg,rgba(232,54,79,.85),rgba(123,47,247,.85));border-color:transparent;color:#fff;box-shadow:var(--glow)}
+.msg-react-add{padding:4px 10px;min-height:28px;border-radius:999px;background:rgba(255,255,255,.05);border:1px dashed rgba(255,255,255,.22);font-size:12.5px;font-weight:700;color:var(--muted)}
+.msg-react-picker{display:flex;gap:5px;margin-top:6px;padding:7px 9px;border-radius:999px;background:var(--panel2);border:1px solid rgba(255,255,255,.14);box-shadow:var(--shadow);animation:rise .25s ease both}
+.msg-react-picker button{font-size:21px;line-height:1;padding:5px 7px;min-height:36px;border-radius:50%}
+.msg-react-picker button.mine{background:linear-gradient(90deg,rgba(232,54,79,.85),rgba(123,47,247,.85));box-shadow:var(--glow)}
+html[data-theme="light"] .msg-react-pill,html[data-theme="light"] .msg-react-add{background:rgba(0,0,0,.05);border-color:rgba(0,0,0,.1)}
+html[data-theme="light"] .msg-react-picker{border-color:rgba(0,0,0,.1)}
 </style>
 </head>
 <body>
@@ -512,8 +528,9 @@ setInterval(function(){
     sb.from("messages").select("*").eq("conversation_id", state.activeConv.id)
       .order("created_at", { ascending: true }).limit(200)
       .then(function(res){
-        if (res.data && state.activeConv && res.data.length !== state.messages.length){
-          state.messages = res.data; render();
+        if (res.data && state.activeConv){
+          var sig = function(rows){ return rows.map(function(m){ return m.id + ":" + m.body; }).join("|"); };
+          if (sig(res.data) !== sig(state.messages)){ state.messages = res.data; render(); }
         }
       });
   } else if (state.tab === "feed"){
@@ -531,7 +548,7 @@ var state = {
   berry: null, berryFollowing: false, berryFollowedFromCard: false, berryDismissed: false, berryBusy: false,
   people: [], peopleFollowing: {}, peopleLoading: true, peopleError: "", peopleSearch: "",
   conversations: [], localConvs: [], chatsLoading: true, chatsError: "", chatSearch: "", chatPeople: [],
-  activeConv: null, messages: [],
+  activeConv: null, messages: [], msgDraft: "", msgReactPicker: null, msgReacting: {},
   counts: { posts: 0, followers: 0, following: 0 },
   editing: false, profileSaved: false, editError: "",
   composerImage: null, composerBusy: false, composerText: "", composerHint: "", avatarBusy: false, avatarError: "",
@@ -1543,7 +1560,11 @@ async function loadNotifications(){
   (mine.data || []).forEach(function(r){ myPosts[r.id] = cleanBody(r.body); if (isStoryPost(r)) myStories[r.id] = true; });
   var ids = Object.keys(myPosts);
   var jobs = [sb.from("follows").select("follower_id,created_at").eq("following_id", state.me.id)
-    .order("created_at", { ascending: false }).limit(30)];
+    .order("created_at", { ascending: false }).limit(30),
+    sb.from("messages").select("id,body").eq("sender_id", state.me.id)
+      .order("created_at", { ascending: false }).limit(100),
+    sb.from("messages").select("sender_id,body,created_at").neq("sender_id", state.me.id)
+      .ilike("body", "LINKUP_MSG_REACT").order("created_at", { ascending: false }).limit(50)];
   if (ids.length){
     jobs.push(sb.from("post_likes").select("post_id,user_id,created_at").in("post_id", ids)
       .neq("user_id", state.me.id).order("created_at", { ascending: false }).limit(30));
@@ -1551,12 +1572,23 @@ async function loadNotifications(){
       .neq("author_id", state.me.id).order("created_at", { ascending: false }).limit(30));
   }
   var res = await Promise.all(jobs);
-  var follows = res[0].data || [], likes = ids.length ? (res[1].data || []) : [],
-      comments = ids.length ? (res[2].data || []) : [];
+  var follows = res[0].data || [], likes = ids.length ? (res[3].data || []) : [],
+      comments = ids.length ? (res[4].data || []) : [];
+  var myMsgs = {};
+  (res[1].data || []).forEach(function(r){ if (!msgReaction(r.body)) myMsgs[r.id] = r.body; });
+  var msgReacts = [], seenReact = {};
+  (res[2].data || []).forEach(function(r){
+    var mr = msgReaction(r.body);
+    if (!mr || !(mr.target in myMsgs)) return;
+    var k = r.sender_id + ":" + mr.target;
+    if (seenReact[k]) return; seenReact[k] = 1;
+    msgReacts.push({ sender_id: r.sender_id, rid: mr.rid, at: r.created_at, snippet: myMsgs[mr.target] });
+  });
   var actorIds = {};
   follows.forEach(function(r){ actorIds[r.follower_id] = 1; });
   likes.forEach(function(r){ actorIds[r.user_id] = 1; });
   comments.forEach(function(r){ actorIds[r.author_id] = 1; });
+  msgReacts.forEach(function(r){ actorIds[r.sender_id] = 1; });
   var actors = {};
   var actorList = Object.keys(actorIds);
   if (actorList.length){
@@ -1577,6 +1609,9 @@ async function loadNotifications(){
       at: r.created_at, postId: r.post_id, text: myStories[r.post_id] ? "commented on your story" : "commented on your post", snippet: snippet(r.body) }); });
   follows.forEach(function(r){ if (actors[r.follower_id]) events.push({ kind: "follow", icon: "👥", actor: actors[r.follower_id],
     at: r.created_at, postId: null, text: "started following you", snippet: "" }); });
+  msgReacts.forEach(function(r){ if (actors[r.sender_id]) events.push({ kind: "msgreact", icon: reactionEmoji(r.rid),
+    actor: actors[r.sender_id], at: r.at, postId: null,
+    text: "reacted " + reactionEmoji(r.rid) + " to your message", snippet: snippet(r.snippet) }); });
   events.sort(function(a, b){ return new Date(b.at) - new Date(a.at); });
   state.notifications = events.slice(0, 50);
   var seenAt = safeStorage.getItem(notifSeenKey());
@@ -1591,7 +1626,7 @@ function alertsHtml(){
   var h = '<div class="topbar"><button class="back-btn" data-action="back-feed">‹ Feed</button><h1>Notifications</h1><span></span></div>';
   if (state.notifError) h += '<p class="note">' + esc(state.notifError) + '</p>';
   if (state.notifLoading && !state.notifications.length) h += '<p class="empty loading-state">Loading notifications…</p>';
-  else if (!state.notifications.length) h += '<p class="empty">Nothing yet 🔔<br>When someone likes, reacts to or comments on your post or story, or follows you, it shows up here.</p>';
+  else if (!state.notifications.length) h += '<p class="empty">Nothing yet 🔔<br>When someone likes, reacts to or comments on your post, story or message, or follows you, it shows up here.</p>';
   h += state.notifications.map(function(e){
     var isNew = !state.notifSeenBefore || new Date(e.at) > new Date(state.notifSeenBefore);
     return '<button class="notif-row" data-action="notif-open" data-kind="'+e.kind+'" data-id="'+(e.postId || e.actor.id)+'">'
@@ -2249,7 +2284,7 @@ async function loadConversations(){
   var members = all[1].data || [], msgs = all[2].data || [];
   var list = (all[0].data || []).map(function(c){
     var otherRow = members.find(function(m){ return m.conversation_id === c.id && m.profile && m.profile.id !== state.me.id; });
-    var last = msgs.find(function(m){ return m.conversation_id === c.id; });
+    var last = msgs.find(function(m){ return m.conversation_id === c.id && !msgReaction(m.body); });
     return Object.assign({}, c, {
       other: otherRow ? otherRow.profile : null,
       last_message: last ? last.body : null,
@@ -2293,21 +2328,24 @@ function conversationHtml(){
         + '<div class="post-meta">@'+esc((c.other && c.other.username) || "")+'</div></div>')
     + '</div>'
     + '<div class="messages" id="messages">';
-  if (!state.messages.length) h += '<p class="empty">No messages yet. Say hello 👋</p>';
-  h += state.messages.map(function(m){
+  var visible = state.messages.filter(function(m){ return !msgReaction(m.body); });
+  if (!visible.length) h += '<p class="empty">No messages yet. Say hello 👋</p>';
+  else h += '<p class="note" style="text-align:center;padding:0 10px 4px">Tap 😊 React under any message to react to it</p>';
+  h += visible.map(function(m){
     var mine = m.sender_id === state.me.id;
-    return '<div class="bubble '+(mine?"me":"them")+'">'+esc(m.body)
-      + '<span class="t">'+clockTime(m.created_at)+(mine?" ✓✓":"")+'</span></div>';
+    return '<div class="msg-wrap '+(mine?"me":"them")+'"><div class="bubble '+(mine?"me":"them")+'">'+esc(m.body)
+      + '<span class="t">'+clockTime(m.created_at)+(mine?" ✓✓":"")+'</span></div>'
+      + msgReactHtml(m) + '</div>';
   }).join("");
   h += '</div>';
   if (state.chatsError) h += '<p class="note">' + esc(state.chatsError) + '</p>';
-  h += '<div class="msg-form"><input id="msg-input" placeholder="Message…" maxlength="4000">'
+  h += '<div class="msg-form"><input id="msg-input" placeholder="Message…" maxlength="4000" value="'+esc(state.msgDraft)+'">'
     + '<button class="mic-btn" data-action="send-msg" aria-label="Send">➤</button></div></div>';
   return h;
 }
 function scrollMessages(){ var el = document.getElementById("messages"); if (el) el.scrollTop = el.scrollHeight; }
 async function openConversation(conv){
-  state.activeConv = conv; state.chatsError = "";
+  state.activeConv = conv; state.chatsError = ""; state.msgDraft = ""; state.msgReactPicker = null;
   if (conv.local_only){ state.messages = conv.local_messages || []; render(); return; }
   state.messages = []; render();
   var res = await sb.from("messages").select("*").eq("conversation_id", conv.id)
@@ -2334,6 +2372,8 @@ async function openWith(otherId){
 }
 async function sendMessage(){
   var body = val("msg-input").trim(); if (!body || !state.activeConv) return;
+  if (msgReaction(body)) body += "\u200b"; /* typed marker stays a normal message */
+  state.msgDraft = ""; state.msgReactPicker = null;
   var res = state.activeConv.local_only
     ? { error: { message: "local conversation" } }
     : await sb.from("messages")
@@ -2355,6 +2395,104 @@ async function sendMessage(){
   if (res.data && !state.messages.some(function(m){ return m.id === res.data.id; })) state.messages.push(res.data);
   render();
   var el = document.getElementById("msg-input"); if (el) el.focus();
+}
+
+/* ---------- Chat message reactions 💬❤️ ----------
+   React to any chat message with ❤️🔥😂😮👏 (same emojis as posts).
+   One reaction per person per message, stored as a hidden-marker
+   message row [[LINKUP_MSG_REACT:<messageId>:<reactionId>]] — no
+   schema change, real cross-user rows, latest per person wins,
+   tap yours again to remove it. Marker rows never show as bubbles,
+   never become the chat-list preview, and reactions to your
+   messages arrive in Notifications. */
+function msgReaction(body){
+  var m = String(body || "").match(/^\[\[LINKUP_MSG_REACT:([A-Za-z0-9-]{1,80}):(love|fire|laugh|wow|clap)\]\]$/);
+  return m ? { target: m[1], rid: m[2] } : null;
+}
+function msgReactionsFor(id){
+  var latest = {};
+  state.messages.filter(function(m){ var r = msgReaction(m.body); return r && String(r.target) === String(id); })
+    .sort(function(a,b){ return new Date(a.created_at) - new Date(b.created_at); })
+    .forEach(function(m){ latest[m.sender_id] = msgReaction(m.body).rid; });
+  var counts = {}, mine = null, total = 0;
+  Object.keys(latest).forEach(function(uid){
+    counts[latest[uid]] = (counts[latest[uid]] || 0) + 1; total++;
+    if (uid === state.me.id) mine = latest[uid];
+  });
+  return { counts: counts, mine: mine, total: total };
+}
+function msgReactHtml(m){
+  var r = msgReactionsFor(m.id);
+  var h = '<div class="msg-react-row">';
+  h += REACTIONS.filter(function(x){ return r.counts[x.id]; }).map(function(x){
+    var mine = r.mine === x.id;
+    return '<button class="msg-react-pill'+(mine ? " mine" : "")+'" data-action="msg-react" data-id="'+m.id
+      +'" data-react="'+x.id+'" aria-pressed="'+mine+'" aria-label="'
+      +(mine ? "Remove your " : "React with ") + x.label + ' ' + x.emoji + '">'
+      + x.emoji + '<span class="rc">' + r.counts[x.id] + '</span></button>';
+  }).join("");
+  h += '<button class="msg-react-add" data-action="msg-react-picker" data-id="'+m.id
+    +'" aria-expanded="'+(state.msgReactPicker === String(m.id))+'" aria-label="React to this message">😊 React</button></div>';
+  if (state.msgReactPicker === String(m.id)){
+    h += '<div class="msg-react-picker" role="group" aria-label="Pick a reaction">'
+      + REACTIONS.map(function(x){
+          var mine = r.mine === x.id;
+          return '<button class="'+(mine ? "mine" : "")+'" data-action="msg-react" data-id="'+m.id
+            +'" data-react="'+x.id+'" aria-pressed="'+mine+'" aria-label="'
+            +(mine ? "Remove your " : "React with ") + x.label + ' ' + x.emoji + '">' + x.emoji + '</button>';
+        }).join("") + '</div>';
+  }
+  return h;
+}
+async function refreshMessages(){
+  if (!state.activeConv || state.activeConv.local_only) return;
+  var convId = state.activeConv.id;
+  var res = await sb.from("messages").select("*").eq("conversation_id", convId)
+    .order("created_at", { ascending: true }).limit(200);
+  if (res.data && state.activeConv && state.activeConv.id === convId) state.messages = res.data;
+}
+async function toggleMsgReaction(id, rid){
+  if (!state.activeConv || state.msgReacting[id]
+      || !REACTIONS.some(function(x){ return x.id === rid; })) return;
+  var prev = msgReactionsFor(id).mine;
+  var next = (prev === rid) ? null : rid;
+  state.msgReactPicker = null;
+  state.messages = state.messages.filter(function(m){
+    var r = msgReaction(m.body);
+    return !(r && String(r.target) === String(id) && m.sender_id === state.me.id);
+  });
+  if (next) state.messages.push({ id: "local-react-" + Date.now(), conversation_id: state.activeConv.id,
+    sender_id: state.me.id, body: "[[LINKUP_MSG_REACT:" + id + ":" + next + "]]",
+    created_at: new Date().toISOString() });
+  if (state.activeConv.local_only){
+    state.activeConv.local_messages = state.messages;
+    render(); return;
+  }
+  state.msgReacting[id] = true; render();
+  var old = await sb.from("messages").select("id,body")
+    .eq("conversation_id", state.activeConv.id).eq("sender_id", state.me.id);
+  var mine = (old.data || []).filter(function(x){
+    var r = msgReaction(x.body); return r && String(r.target) === String(id);
+  });
+  var failed = !!old.error;
+  for (var i = 0; i < mine.length; i++){
+    var del = await sb.from("messages").delete().eq("id", mine[i].id);
+    if (del.error) failed = true;
+  }
+  if (next){
+    var ins = await sb.from("messages").insert({ conversation_id: state.activeConv.id,
+      sender_id: state.me.id, body: "[[LINKUP_MSG_REACT:" + id + ":" + next + "]]" });
+    if (ins.error) failed = true;
+  }
+  delete state.msgReacting[id];
+  if (failed){
+    state.chatsError = "That reaction could not be saved — check your connection and try again.";
+    await refreshMessages();
+  } else {
+    state.chatsError = "";
+    await refreshMessages();
+  }
+  render();
 }
 
 /* ---------- Calls / Profile ---------- */
@@ -2478,6 +2616,7 @@ app.addEventListener("click", function(e){
   else if (action === "notif-open"){
     var kind = btn.getAttribute("data-kind");
     if (kind === "follow") openProfile(id);
+    else if (kind === "msgreact") openWith(id);
     else if (kind === "story"){
       switchTab("feed");
       loadStories().then(function(){
@@ -2556,13 +2695,23 @@ app.addEventListener("click", function(e){
     var conv = state.conversations.find(function(c){ return c.id === id; });
     if (conv) openConversation(conv);
   }
-  else if (action === "back-chats"){ state.activeConv = null; render(); loadConversations().then(render); }
+  else if (action === "back-chats"){ state.activeConv = null; state.msgDraft = ""; state.msgReactPicker = null; render(); loadConversations().then(render); }
   else if (action === "send-msg") sendMessage();
+  else if (action === "msg-react-picker"){
+    state.msgDraft = val("msg-input") || state.msgDraft;
+    state.msgReactPicker = state.msgReactPicker === String(id) ? null : String(id);
+    render();
+  }
+  else if (action === "msg-react"){
+    state.msgDraft = val("msg-input") || state.msgDraft;
+    toggleMsgReaction(id, btn.getAttribute("data-react"));
+  }
   else if (action === "edit-profile"){ state.editing = true; state.profileSaved = false; render(); }
   else if (action === "cancel-edit"){ state.editing = false; render(); }
   else if (action === "save-profile") saveProfile();
 });
 app.addEventListener("input", function(e){
+  if (e.target.id === "msg-input") state.msgDraft = e.target.value;
   if (e.target.id === "f-username") state.authForm.username = e.target.value;
   if (e.target.id === "f-email") state.authForm.email = e.target.value;
   if (e.target.id === "composer"){
