@@ -85,6 +85,14 @@ input,textarea{font:inherit;color:var(--text);min-height:36px}
 .bg-swatch.selected{border-color:#fff;box-shadow:0 0 0 3px rgba(255,255,255,.35),0 4px 12px rgba(0,0,0,.3);transform:scale(1.12)}
 .bg-none{width:34px;height:34px;border-radius:50%;border:2px dashed rgba(255,255,255,.35);color:var(--muted);font-size:14px;display:grid;place-items:center}
 .bg-none.selected{border-style:solid;border-color:#fff;color:#fff}
+.mood-picker{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:12px}
+.mood-picker-label{font-size:12.5px;font-weight:750;color:var(--muted)}
+.mood-chip{padding:7px 12px;border-radius:999px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.09);color:var(--muted);font-size:13px;font-weight:650;transition:transform .15s ease}
+.mood-chip:hover{transform:scale(1.05)}
+.mood-chip.selected{background:var(--grad);color:#fff;border-color:transparent;box-shadow:var(--glow)}
+.post-mood{display:inline-flex;margin-top:9px;white-space:nowrap;flex:none;padding:5px 12px;border-radius:999px;background:rgba(155,48,255,.14);border:1px solid rgba(155,48,255,.35);color:#e9d5ff;font-size:13px;font-weight:700}
+html[data-theme="light"] .post-mood{color:#6d28d9;background:rgba(155,48,255,.1)}
+.post-head .post-mood{margin-top:0;margin-left:auto}
 .composer textarea.has-bg{border-radius:16px;padding:26px 18px;text-align:center;font-size:20px;font-weight:800;line-height:1.4;color:#fff;text-shadow:0 1px 10px rgba(0,0,0,.35);min-height:104px}
 .composer textarea.has-bg::placeholder{color:rgba(255,255,255,.85)}
 .post-actions{display:flex;gap:8px;margin-top:14px;padding-top:10px;border-top:1px solid rgba(255,255,255,.06);color:var(--muted);font-size:14px;font-weight:600}
@@ -731,7 +739,7 @@ var state = {
   deleteMsgArmId: null, deleteMsgBusyId: null, msgNote: "",
   counts: { posts: 0, followers: 0, following: 0 },
   editing: false, profileSaved: false, editError: "",
-  composerImage: null, composerBusy: false, composerText: "", composerHint: "", composerBg: null, avatarBusy: false, avatarError: "",
+  composerImage: null, composerBusy: false, composerText: "", composerHint: "", composerBg: null, composerMood: null, avatarBusy: false, avatarError: "",
   notifications: [], notifUnread: 0, notifLoading: false, notifError: "", notifSeenBefore: null,
   exploreQuery: "", explorePeople: [], explorePosts: [], exploreLoading: false,
   exploreError: "", exploreSearched: false, trendingTags: [],
@@ -1062,6 +1070,47 @@ function composerBgHtml(){
     + (sel && postBgById(sel) ? '<span class="bg-picker-label">' + postBgById(sel).label + '</span>' : '')
     + '</div>';
 }
+/* ---------- Mood check-ins 😊 ----------
+   Pick a feeling in the composer and it rides on the post as a
+   "— feeling 🔥 Locked in" chip for everyone (Feed, Saved,
+   profile, pinned, Explore). Stored as a hidden
+   [[LINKUP_MOOD:id]] marker just before any poll/quote/colour
+   marker — no schema change; it combines with pictures, polls,
+   reposts and colour backgrounds, a mood on its own is a valid
+   check-in post, editing/pinning keep it, and typing the marker
+   yourself stays plain text. */
+var POST_MOODS = [
+  { id: "locked", label: "🔥 Locked in" },
+  { id: "blessed", label: "🙏 Blessed" },
+  { id: "happy", label: "😊 Happy" },
+  { id: "chill", label: "😌 Chilling" },
+  { id: "grateful", label: "💛 Grateful" },
+  { id: "focused", label: "🎯 Focused" },
+  { id: "excited", label: "🤩 Excited" },
+  { id: "tired", label: "😴 Tired" }
+];
+function postMoodById(id){
+  for (var i = 0; i < POST_MOODS.length; i++) if (POST_MOODS[i].id === id) return POST_MOODS[i];
+  return null;
+}
+function parsePostMood(body){
+  var m = stripPinnedMarker(body).match(/\n?\[\[LINKUP_MOOD:([a-z]+)\]\](?=\n\[\[LINKUP_(?:POLL|QUOTE|BG|EDITED)\b|\s*$)/);
+  return m ? postMoodById(m[1]) : null;
+}
+function postMoodHtml(post){
+  var mood = parsePostMood(post.body);
+  return mood ? '<span class="post-mood">— feeling ' + mood.label + '</span>' : '';
+}
+function composerMoodHtml(){
+  var sel = state.composerMood;
+  return '<div class="mood-picker" role="group" aria-label="How are you feeling">'
+    + '<span class="mood-picker-label">😊 Feeling</span>'
+    + POST_MOODS.map(function(m){
+        return '<button class="mood-chip' + (sel === m.id ? " selected" : "") + '" data-action="post-mood" data-mood="' + m.id
+          + '" aria-pressed="' + (sel === m.id) + '">' + m.label + '</button>';
+      }).join("")
+    + '</div>';
+}
 function cleanBody(body){
   body = stripPinnedMarker(body);
   var story = parseStory(body);
@@ -1070,9 +1119,11 @@ function cleanBody(body){
   if (quote) text = quote.text;
   var poll = parsePoll(text);
   text = poll ? poll.question : text;
-  return text.replace(/\n?\[\[LINKUP_BG:[a-z]+\]\]\s*$/, "")
-    .replace(/\n?\[\[LINKUP_EDITED\]\]\s*$/, "")
-    .replace(/\n?\[\[LINKUP_(?:CHATIMG|CHATVOICE|COVER|NOTE)\]\]\s*$/, "").trim();
+  var prev;
+  do { prev = text;
+    text = text.replace(/\n?\[\[LINKUP_(?:BG:[a-z]+|MOOD:[a-z]+|EDITED|CHATIMG|CHATVOICE|COVER|NOTE)\]\]\s*$/, "");
+  } while (text !== prev);
+  return text.trim();
 }
 /* ---------- Edit / delete your own posts ✏️🗑️ ----------
    Editing rewrites the post row's body and stamps a hidden
@@ -1081,14 +1132,15 @@ function cleanBody(body){
    quoted card survive an edit. Deleting removes the row for
    everyone after a confirming second tap. No schema change. */
 function postMarkerSuffix(body){
-  var text = stripPinnedMarker(body), m;
+  var text = stripPinnedMarker(body), m, main = "";
   if (parseQuote(text) && (m = text.match(/\n?(\[\[LINKUP_QUOTE:[^\]]+\]\])\s*$/)))
-    return "\n" + m[1];
-  if (parsePoll(text) && (m = text.match(/\n?(\[\[LINKUP_POLL:[^\]]+\]\])\s*$/)))
-    return "\n" + m[1];
-  if (parsePostBg(text) && (m = text.match(/\n?(\[\[LINKUP_BG:[a-z]+\]\])\s*$/)))
-    return "\n" + m[1];
-  return "";
+    main = "\n" + m[1];
+  else if (parsePoll(text) && (m = text.match(/\n?(\[\[LINKUP_POLL:[^\]]+\]\])\s*$/)))
+    main = "\n" + m[1];
+  else if (parsePostBg(text) && (m = text.match(/\n?(\[\[LINKUP_BG:[a-z]+\]\])\s*$/)))
+    main = "\n" + m[1];
+  var mood = parsePostMood(text);
+  return (mood ? "\n[[LINKUP_MOOD:" + mood.id + "]]" : "") + main;
 }
 function isEditedPost(body){
   var text = stripPinnedMarker(body), suffix = postMarkerSuffix(text);
@@ -1108,7 +1160,8 @@ function rebuildEditedBody(post, newText){
       || text.indexOf("[[LINKUP_CHATVOICE]]") > -1
       || text.indexOf("[[LINKUP_COVER]]") > -1
       || text.indexOf("[[LINKUP_NOTE]]") > -1
-      || text.indexOf("[[LINKUP_BG:") > -1)
+      || text.indexOf("[[LINKUP_BG:") > -1
+      || text.indexOf("[[LINKUP_MOOD:") > -1)
     text += "\u200b"; /* typed markers stay plain text */
   var suffix = postMarkerSuffix(post.body);
   if (!text && postImageUrl(post) && !suffix) text = "📷";
@@ -1143,7 +1196,7 @@ async function saveEditPost(id){
   if (!post || post.author_id !== state.me.id) return;
   var text = (val("edit-post-input") || state.editPostText || "").trim();
   state.editPostText = text;
-  if (!text && !postImageUrl(post) && !parseQuote(post.body)){
+  if (!text && !postImageUrl(post) && !parseQuote(post.body) && !parsePostMood(post.body)){
     state.editPostError = parsePoll(post.body)
       ? "Your poll still needs a question — write one, or cancel."
       : "A post cannot be empty — write something, or cancel (🗑️ Delete removes it).";
@@ -1769,7 +1822,7 @@ async function saveNote(){
     state.noteError = "Notes are " + NOTE_MAX + " characters max — shorten it a little.";
     render(); return;
   }
-  if (text.indexOf("[[LINKUP_NOTE]]") > -1) text = text + "\u200b"; /* typed marker stays plain text */
+  if (text.indexOf("[[LINKUP_NOTE]]") > -1 || text.indexOf("[[LINKUP_MOOD:") > -1) text = text + "\u200b"; /* typed marker stays plain text */
   state.noteBusy = true; state.noteError = ""; render();
   var res = await sb.from("posts")
     .insert({ author_id: state.me.id, body: text + "\n[[LINKUP_NOTE]]" })
@@ -2217,7 +2270,7 @@ async function createStory(){
     var ta = document.getElementById("story-text"); if (ta) ta.focus();
     return;
   }
-  if (parseStory(text) || text.indexOf("[[LINKUP_CHATIMG]]") > -1 || text.indexOf("[[LINKUP_CHATVOICE]]") > -1 || text.indexOf("[[LINKUP_COVER]]") > -1 || text.indexOf("[[LINKUP_NOTE]]") > -1) text = text + "\u200b"; /* typed marker stays plain text */
+  if (parseStory(text) || text.indexOf("[[LINKUP_CHATIMG]]") > -1 || text.indexOf("[[LINKUP_CHATVOICE]]") > -1 || text.indexOf("[[LINKUP_COVER]]") > -1 || text.indexOf("[[LINKUP_NOTE]]") > -1 || text.indexOf("[[LINKUP_MOOD:") > -1) text = text + "\u200b"; /* typed marker stays plain text */
   state.storyText = text; state.storyHint = ""; state.storyBusy = true; render();
   var row = { author_id: state.me.id, body: (text || "📷") + "\n[[LINKUP_STORY]]" };
   var res;
@@ -2440,12 +2493,13 @@ function postHtml(post, rank){
     + avatarHtml(a)+'<span class="grow">'
     + '<span class="post-name">'+displayName(a)+badge(a)+'</span>'
     + '<span class="post-meta" style="display:block">@'+esc(a.username||"")+' · '+timeAgo(post.created_at)+(isEditedPost(post.body) ? ' · edited ✏️' : '')+'</span></span>'
-    + (a.id ? '</button>' : '</span>') + '</div>'
+    + (a.id ? '</button>' : '</span>') + postMoodHtml(post) + '</div>'
     + (state.editPostId === String(post.id)
         ? '<div class="edit-post-box"><textarea id="edit-post-input" maxlength="2000" aria-label="Edit your post">'+esc(state.editPostText)+'</textarea>'
           + (parsePoll(post.body) ? '<p class="edit-post-note">📊 Poll options stay the same — you are editing the question.</p>' : '')
           + (parseQuote(post.body) ? '<p class="edit-post-note">🔁 The quoted card stays — you are editing your comment above it.</p>' : '')
           + (parsePostBg(post.body) ? '<p class="edit-post-note">🎨 The colour background stays.</p>' : '')
+          + (parsePostMood(post.body) ? '<p class="edit-post-note">😊 Your mood (' + parsePostMood(post.body).label + ') stays on this post.</p>' : '')
           + (state.editPostError ? '<p class="edit-post-error">'+esc(state.editPostError)+'</p>' : '')
           + '<div class="edit-post-row"><button class="edit-cancel-btn" data-action="edit-post-cancel">Cancel</button>'
           + '<button class="edit-save-btn" data-action="edit-post-save" data-id="'+post.id+'" '+(state.editPostBusy ? "disabled" : "")+'>'
@@ -2550,6 +2604,7 @@ function feedHtml(){
     + suggestedHtml()
     + '<div class="composer"><textarea id="composer"' + (state.composerBg && postBgById(state.composerBg) ? ' class="has-bg" style="background:' + postBgById(state.composerBg).css + '"' : '') + ' placeholder="What\'s happening, '+displayName(state.me)+'? Type @ to mention" maxlength="2000">'+esc(state.composerText)+'</textarea>'
     + composerBgHtml()
+    + composerMoodHtml()
     + (state.composerImage ? '<div class="composer-preview"><img src="'+esc(state.composerImage)+'" alt="Picture to post">'
         + '<button class="preview-remove" data-action="remove-post-image" aria-label="Remove picture">×</button></div>' : '')
     + (state.quotePost ? '<div class="quote-banner"><span class="quote-tag">🔁 Reposting — add your take above (optional), then tap Post</span>'
@@ -2820,6 +2875,7 @@ function exploreHtml(){
         + '<span class="post-meta" style="display:block">@'+esc(a.username||"")+' · '+timeAgo(post.created_at)
         + ' · ♥ '+post.like_count+' · 💬 '+post.comment_count
         + (reactionSummary(post) ? ' · '+reactionSummary(post) : '')+'</span></span></button>'
+        + postMoodHtml(post)
         + (postBgCardHtml(post) || ((cleanBody(post.body) && !(img && cleanBody(post.body) === "📷")) ? '<span class="post-body" style="display:block">'+richText(cleanBody(post.body))+(post.poll ? ' <span class="poll-tag">📊 Poll · '+post.poll.total+' votes — tap to vote</span>' : '')+'</span>' : ''))
         + (img ? '<img class="explore-thumb" src="'+esc(img)+'" alt="Post picture" loading="lazy">' : '')
         + '<span class="post-actions explore-save"><button class="save-btn'+(isSaved(post.id)?" saved":"")+'" data-action="save-toggle" data-id="'+post.id+'">'+(isSaved(post.id)?"🔖 Saved ✓":"🔖 Save")+'</button></span>'
@@ -3000,7 +3056,7 @@ function startQuoteRepost(id){
 async function createPost(){
   var body = (val("composer") || state.composerText || "").trim(), image = state.composerImage;
   if (state.composerBusy) return;
-  if (parseStory(body) || parseQuote(body) || body.indexOf("[[LINKUP_EDITED]]") > -1 || body.indexOf("[[LINKUP_PINNED]]") > -1 || body.indexOf("[[LINKUP_CHATIMG]]") > -1 || body.indexOf("[[LINKUP_CHATVOICE]]") > -1 || body.indexOf("[[LINKUP_COVER]]") > -1 || body.indexOf("[[LINKUP_NOTE]]") > -1 || body.indexOf("[[LINKUP_BG:") > -1) body = body + "\u200b"; /* typed markers stay plain text */
+  if (parseStory(body) || parseQuote(body) || body.indexOf("[[LINKUP_EDITED]]") > -1 || body.indexOf("[[LINKUP_PINNED]]") > -1 || body.indexOf("[[LINKUP_CHATIMG]]") > -1 || body.indexOf("[[LINKUP_CHATVOICE]]") > -1 || body.indexOf("[[LINKUP_COVER]]") > -1 || body.indexOf("[[LINKUP_NOTE]]") > -1 || body.indexOf("[[LINKUP_BG:") > -1 || body.indexOf("[[LINKUP_MOOD:") > -1) body = body + "\u200b"; /* typed markers stay plain text */
   if (state.composerBg && postBgById(state.composerBg)){
     var bgBlock = image ? "A colour background is for text only — remove the picture (×) or tap ✕ on 🎨 Background, then tap Post."
       : state.pollOpen ? "A colour background cannot also be a poll — remove the poll (✕ Remove poll) or tap ✕ on 🎨 Background, then tap Post."
@@ -3032,17 +3088,25 @@ async function createPost(){
       render(); return;
     }
   }
-  if (!body && !image && !state.quotePost){
-    state.composerHint = "Write something first, or tap 📷 Picture to add a picture — then tap Post.";
+  if (!body && !image && !state.quotePost && !postMoodById(state.composerMood)){
+    state.composerHint = "Write something first, tap 📷 Picture, or pick a 😊 Feeling — then tap Post.";
     render();
     var ta = document.getElementById("composer"); if (ta) ta.focus();
     return;
   }
   state.composerText = body; state.composerHint = "";
   state.composerBusy = true; render();
-  var sendBody = state.quotePost
-    ? (body ? body + "\n" : "") + state.quotePost.marker
-    : (state.composerBg && postBgById(state.composerBg) ? body + "\n[[LINKUP_BG:" + state.composerBg + "]]" : body);
+  var mood = postMoodById(state.composerMood);
+  var moodMarker = mood ? "[[LINKUP_MOOD:" + mood.id + "]]" : "";
+  var sendBody;
+  if (state.quotePost)
+    sendBody = (body ? body + "\n" : "") + (moodMarker ? moodMarker + "\n" : "") + state.quotePost.marker;
+  else if (state.composerBg && postBgById(state.composerBg))
+    sendBody = body + (moodMarker ? "\n" + moodMarker : "") + "\n[[LINKUP_BG:" + state.composerBg + "]]";
+  else if (state.pollOpen && moodMarker)
+    sendBody = body.replace(/\n\[\[LINKUP_POLL:/, "\n" + moodMarker + "\n[[LINKUP_POLL:");
+  else
+    sendBody = body ? body + (moodMarker ? "\n" + moodMarker : "") : moodMarker;
   var row = { author_id: state.me.id, body: sendBody || "📷" };
   var res;
   try {
@@ -3057,10 +3121,10 @@ async function createPost(){
   state.composerBusy = false;
   if (res.error){
     /* Keep text + picture so Berry can simply tap Post again. */
-    state.composerHint = "Post did not go through (" + res.error.message + "). Your text and picture are still here — check connection and tap Post again.";
+    state.composerHint = "Post did not go through (" + res.error.message + "). Your text, picture and mood are still here — check connection and tap Post again.";
     render(); return;
   }
-  state.composerText = ""; state.composerImage = null; state.feedError = ""; state.quotePost = null; state.composerBg = null;
+  state.composerText = ""; state.composerImage = null; state.feedError = ""; state.quotePost = null; state.composerBg = null; state.composerMood = null;
   state.pollOpen = false; state.pollOptions = ["", ""];
   await loadFeed(); render();
 }
@@ -4624,6 +4688,16 @@ app.addEventListener("click", function(e){
       : "";
     render();
     var cb = document.getElementById("composer"); if (cb) cb.focus();
+  }
+  else if (action === "post-mood"){
+    state.composerText = val("composer") || state.composerText;
+    var moodId = btn.getAttribute("data-mood") || "";
+    state.composerMood = (state.composerMood === moodId) ? null : (postMoodById(moodId) ? moodId : null);
+    state.composerHint = state.composerMood
+      ? "Feeling " + postMoodById(state.composerMood).label + " 😊 Write your post (or just tap Post for a check-in) — tap the mood again to remove it."
+      : "";
+    render();
+    var cm = document.getElementById("composer"); if (cm) cm.focus();
   }
   else if (action === "quote-cancel"){ state.quotePost = null; state.composerText = val("composer") || state.composerText; render(); }
   else if (action === "quote-open"){
