@@ -134,6 +134,20 @@ input,textarea{font:inherit;color:var(--text);min-height:36px}
 .msg-img-view img{max-width:100%;max-height:86dvh;border-radius:14px;display:block}
 .msg-img-view .cap{color:#fff;text-align:center;font-size:15px;line-height:1.5;margin-top:12px;max-width:440px;white-space:pre-wrap;word-break:break-word}
 .msg-img-close{position:absolute;top:calc(14px + env(safe-area-inset-top,0px));right:16px;width:42px;height:42px;border-radius:50%;background:rgba(255,255,255,.14);color:#fff;font-size:20px;display:grid;place-items:center}
+/* ---------- Voice notes 🎙️ ---------- */
+.msg-voice-btn{width:50px;height:50px;border-radius:50%;background:rgba(123,47,247,.16);border:1px solid rgba(123,47,247,.5);font-size:20px;flex-shrink:0;display:grid;place-items:center}
+.msg-voice-btn:disabled{opacity:.55}
+.msg-voice-btn.recording{background:linear-gradient(135deg,#e8364f,#b41432);border-color:transparent;color:#fff;animation:voicePulse 1.1s ease-in-out infinite}
+@keyframes voicePulse{0%,100%{box-shadow:0 0 0 0 rgba(232,54,79,.55)}50%{box-shadow:0 0 0 9px rgba(232,54,79,0)}}
+.voice-note{display:flex;flex-direction:column;gap:2px}
+.voice-note audio{width:min(248px,60vw);height:42px;display:block}
+.voice-meta{font-size:12px;font-weight:750;opacity:.9}
+.voice-rec-bar,.voice-preview{display:flex;align-items:center;gap:12px;margin:0 14px;padding:10px 12px;background:rgba(232,54,79,.1);border:1px solid rgba(232,54,79,.35);border-radius:16px}
+.voice-rec-bar .grow,.voice-preview .grow{flex:1;min-width:0;font-size:13.5px;line-height:1.45;color:#ffb3c0}
+.voice-dot{width:13px;height:13px;border-radius:50%;background:#e8364f;flex-shrink:0;animation:voicePulse 1.1s ease-in-out infinite}
+.voice-preview audio{width:min(210px,52vw);height:40px;display:block;margin-top:4px}
+.voice-stop-btn{background:linear-gradient(135deg,#e8364f,#b41432);color:#fff;font-weight:800;border-radius:999px;padding:10px 16px;flex-shrink:0}
+.voice-cancel-btn{background:rgba(255,255,255,.07);color:var(--muted);font-weight:750;border-radius:999px;padding:10px 13px;flex-shrink:0}
 .person-row{display:flex;align-items:center;gap:13px;padding:13px 18px;flex-wrap:wrap;border-radius:16px}
 .follow-btn{background:var(--grad);color:#fff;font-weight:750;padding:9px 20px;border-radius:999px;font-size:14px;box-shadow:var(--glow)}
 .follow-btn.following{background:rgba(255,255,255,.06);border:1px solid var(--line);color:var(--muted);box-shadow:none}
@@ -586,7 +600,7 @@ setInterval(function(){
       .then(function(res){
         if (res.data && state.activeConv){
           var sig = function(rows){ return rows.map(function(m){ return m.id + ":" + m.body; }).join("|"); };
-          if (sig(res.data) !== sig(state.messages)){ state.messages = res.data; render(); loadMsgImages(); }
+          if (sig(res.data) !== sig(state.messages)){ state.messages = res.data; render(); loadMsgImages(); loadMsgVoices(); }
         }
       });
   } else if (state.tab === "feed"){
@@ -607,6 +621,8 @@ var state = {
   activeConv: null, messages: [], msgDraft: "", msgReactPicker: null, msgReacting: {},
   msgImage: null, msgImageBusy: false, msgSending: false, msgImageView: null,
   msgImages: {}, msgImagesLoading: {}, msgImagePostId: null,
+  msgVoice: null, msgVoiceDur: 0, msgVoicePostId: null, voiceRecording: false, voiceRecSecs: 0,
+  msgVoices: {}, msgVoicesLoading: {},
   counts: { posts: 0, followers: 0, following: 0 },
   editing: false, profileSaved: false, editError: "",
   composerImage: null, composerBusy: false, composerText: "", composerHint: "", avatarBusy: false, avatarError: "",
@@ -903,7 +919,7 @@ function cleanBody(body){
   var poll = parsePoll(text);
   text = poll ? poll.question : text;
   return text.replace(/\n?\[\[LINKUP_EDITED\]\]\s*$/, "")
-    .replace(/\n?\[\[LINKUP_CHATIMG\]\]\s*$/, "").trim();
+    .replace(/\n?\[\[LINKUP_CHAT(?:IMG|VOICE)\]\]\s*$/, "").trim();
 }
 /* ---------- Edit / delete your own posts ✏️🗑️ ----------
    Editing rewrites the post row's body and stamps a hidden
@@ -933,7 +949,8 @@ function rebuildEditedBody(post, newText){
   if (parseStory(text) || parseQuote(text) || parsePoll(text)
       || text.indexOf("[[LINKUP_EDITED]]") > -1
       || text.indexOf("[[LINKUP_PINNED]]") > -1
-      || text.indexOf("[[LINKUP_CHATIMG]]") > -1)
+      || text.indexOf("[[LINKUP_CHATIMG]]") > -1
+      || text.indexOf("[[LINKUP_CHATVOICE]]") > -1)
     text += "\u200b"; /* typed markers stay plain text */
   var suffix = postMarkerSuffix(post.body);
   if (!text && postImageUrl(post) && !suffix) text = "📷";
@@ -1317,7 +1334,7 @@ function isStoryPost(row){ return !!parseStory(row && row.body); }
    filtered out of Feed/Explore/Trending/Saved/profile/counts
    exactly like stories, so a chat picture never shows as a post. */
 function isChatImagePost(row){
-  return /\n?\[\[LINKUP_CHATIMG\]\]\s*$/.test(String((row && row.body) || ""));
+  return /\n?\[\[LINKUP_CHAT(?:IMG|VOICE)\]\]\s*$/.test(String((row && row.body) || ""));
 }
 function storyIsLive(row, now){
   if (!isStoryPost(row)) return false;
@@ -1643,7 +1660,7 @@ async function createStory(){
     var ta = document.getElementById("story-text"); if (ta) ta.focus();
     return;
   }
-  if (parseStory(text) || text.indexOf("[[LINKUP_CHATIMG]]") > -1) text = text + "\u200b"; /* typed marker stays plain text */
+  if (parseStory(text) || text.indexOf("[[LINKUP_CHATIMG]]") > -1 || text.indexOf("[[LINKUP_CHATVOICE]]") > -1) text = text + "\u200b"; /* typed marker stays plain text */
   state.storyText = text; state.storyHint = ""; state.storyBusy = true; render();
   var row = { author_id: state.me.id, body: (text || "📷") + "\n[[LINKUP_STORY]]" };
   var res;
@@ -2383,7 +2400,7 @@ function startQuoteRepost(id){
 async function createPost(){
   var body = (val("composer") || state.composerText || "").trim(), image = state.composerImage;
   if (state.composerBusy) return;
-  if (parseStory(body) || parseQuote(body) || body.indexOf("[[LINKUP_EDITED]]") > -1 || body.indexOf("[[LINKUP_PINNED]]") > -1 || body.indexOf("[[LINKUP_CHATIMG]]") > -1) body = body + "\u200b"; /* typed markers stay plain text */
+  if (parseStory(body) || parseQuote(body) || body.indexOf("[[LINKUP_EDITED]]") > -1 || body.indexOf("[[LINKUP_PINNED]]") > -1 || body.indexOf("[[LINKUP_CHATIMG]]") > -1 || body.indexOf("[[LINKUP_CHATVOICE]]") > -1) body = body + "\u200b"; /* typed markers stay plain text */
   if (state.quotePost && state.pollOpen){
     state.composerText = body;
     state.composerHint = "A repost cannot also be a poll — remove the poll (✕ Remove poll) or cancel the repost (✕), then tap Post.";
@@ -2868,13 +2885,23 @@ function conversationHtml(){
     + '</div>'
     + '<div class="messages" id="messages">';
   var visible = state.messages.filter(function(m){ return !msgReaction(m.body); });
-  if (!visible.length) h += '<p class="empty">No messages yet. Say hello 👋<br>Tap 📷 below to send a picture.</p>';
-  else h += '<p class="note" style="text-align:center;padding:0 10px 4px">Tap 📷 to send a picture · tap a picture to view it big · 😊 React under any message</p>';
+  if (!visible.length) h += '<p class="empty">No messages yet. Say hello 👋<br>Tap 📷 to send a picture, or 🎙️ for a voice note.</p>';
+  else h += '<p class="note" style="text-align:center;padding:0 10px 4px">📷 picture · 🎙️ voice note · tap a picture to view it big · 😊 React under any message</p>';
   h += visible.map(function(m){
     var mine = m.sender_id === state.me.id;
     var pic = msgImage(m.body);
     var picUrl = pic ? (pic.url || state.msgImages[pic.postId]) : null;
-    var inner = pic
+    var voice = pic ? null : msgVoice(m.body);
+    var voiceUrl = voice ? (voice.url || state.msgVoices[voice.postId]) : null;
+    var inner = voice
+      ? '<span class="voice-note"><span class="voice-meta">🎙️ Voice note · ' + voiceDurLabel(voice.dur) + '</span>'
+        + (voiceUrl
+            ? '<audio controls preload="metadata" src="' + esc(voiceUrl) + '" aria-label="Voice note, ' + voiceDurLabel(voice.dur) + '"></audio>'
+            : '<span class="msg-caption">' + (voice.postId in state.msgVoices
+                ? "🎙️ Voice note unavailable" : "🎙️ Loading voice note…") + '</span>')
+        + '</span>'
+        + (voice.caption ? '<span class="msg-caption">' + esc(voice.caption) + '</span>' : '')
+      : pic
       ? (picUrl
           ? '<button class="msg-img-btn" data-action="msg-img-open" data-id="'+esc(m.id)+'" aria-label="View picture full-screen">'
             + '<img class="msg-img" src="'+esc(picUrl)+'" alt="Picture message"></button>'
@@ -2893,13 +2920,25 @@ function conversationHtml(){
       + '<span class="grow"><b>Picture ready 📷</b><br>Add a caption below if you like, then tap ➤ to send.</span>'
       + '<button class="msg-img-remove" data-action="msg-img-remove" aria-label="Remove picture">✕</button></div>';
   }
+  if (state.voiceRecording){
+    h += '<div class="voice-rec-bar"><span class="voice-dot"></span>'
+      + '<span class="grow"><b>Recording… <span id="voice-rec-time">' + voiceDurLabel(state.voiceRecSecs) + '</span></b> / 1:00<br>Tap ⏹ Stop when you are done.</span>'
+      + '<button class="voice-cancel-btn" data-action="msg-voice-cancel">Cancel</button>'
+      + '<button class="voice-stop-btn" data-action="msg-voice-stop">⏹ Stop</button></div>';
+  } else if (state.msgVoice){
+    h += '<div class="voice-preview"><span class="grow"><b>Voice note ready 🎙️ · ' + voiceDurLabel(state.msgVoiceDur) + '</b><br>Press play to check it, add a caption below if you like, then tap ➤ to send.'
+      + '<audio controls preload="metadata" src="' + esc(state.msgVoice) + '" aria-label="Preview your voice note"></audio></span>'
+      + '<button class="msg-img-remove" data-action="msg-voice-remove" aria-label="Remove voice note">✕</button></div>';
+  }
   h += '<div class="msg-form">'
     + '<button class="msg-photo-btn" data-action="msg-img-attach" aria-label="Send a picture"'
-    + (state.msgImageBusy || state.msgSending ? ' disabled' : '')+'>'+(state.msgImageBusy ? "…" : "📷")+'</button>'
-    + '<input id="msg-input" placeholder="'+(state.msgImage ? "Caption (optional)…" : "Message…")+'" maxlength="4000" value="'+esc(state.msgDraft)+'">'
+    + (state.msgImageBusy || state.msgSending || state.voiceRecording ? ' disabled' : '')+'>'+(state.msgImageBusy ? "…" : "📷")+'</button>'
+    + '<button class="msg-voice-btn'+(state.voiceRecording ? " recording" : "")+'" data-action="'+(state.voiceRecording ? "msg-voice-stop" : "msg-voice-start")+'" aria-label="'+(state.voiceRecording ? "Stop recording" : "Record a voice note")+'"'
+    + (state.msgSending || state.msgImageBusy ? ' disabled' : '')+'>'+(state.voiceRecording ? "⏹" : "🎙️")+'</button>'
+    + '<input id="msg-input" placeholder="'+(state.voiceRecording ? "Recording…" : (state.msgImage || state.msgVoice) ? "Caption (optional)…" : "Message…")+'" maxlength="4000" value="'+esc(state.msgDraft)+'"'+(state.voiceRecording ? " disabled" : "")+'>'
     + '<input type="file" id="msg-image-input" class="file-input" accept="image/*" aria-label="Choose a picture to send">'
     + '<button class="mic-btn" data-action="send-msg" aria-label="Send"'
-    + (state.msgSending || state.msgImageBusy ? ' disabled' : '')+'>'+(state.msgSending ? "…" : "➤")+'</button></div></div>';
+    + (state.msgSending || state.msgImageBusy || state.voiceRecording ? ' disabled' : '')+'>'+(state.msgSending ? "…" : "➤")+'</button></div></div>';
   if (state.msgImageView){
     h += '<div class="msg-img-view" data-action="msg-img-close" role="dialog" aria-label="Picture">'
       + '<button class="msg-img-close" data-action="msg-img-close" aria-label="Close picture">✕</button>'
@@ -2913,11 +2952,12 @@ function scrollMessages(){ var el = document.getElementById("messages"); if (el)
 async function openConversation(conv){
   state.activeConv = conv; state.chatsError = ""; state.msgDraft = ""; state.msgReactPicker = null;
   state.msgImage = null; state.msgImagePostId = null; state.msgImageView = null;
+  cancelVoiceRecording(); state.msgVoice = null; state.msgVoicePostId = null; state.msgVoiceDur = 0;
   if (conv.local_only){ state.messages = conv.local_messages || []; render(); return; }
   state.messages = []; render();
   var res = await sb.from("messages").select("*").eq("conversation_id", conv.id)
     .order("created_at", { ascending: true }).limit(200);
-  if (state.activeConv && state.activeConv.id === conv.id){ state.messages = res.data || []; render(); loadMsgImages(); }
+  if (state.activeConv && state.activeConv.id === conv.id){ state.messages = res.data || []; render(); loadMsgImages(); loadMsgVoices(); }
   if (msgChannel) sb.removeChannel(msgChannel);
   msgChannel = sb.channel("messages-" + conv.id)
     .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: "conversation_id=eq." + conv.id },
@@ -2925,7 +2965,7 @@ async function openConversation(conv){
         var msg = payload.new;
         if (!state.messages.some(function(m){ return m.id === msg.id; })){
           state.messages.push(msg);
-          if (state.activeConv && state.activeConv.id === conv.id){ render(); loadMsgImages(); }
+          if (state.activeConv && state.activeConv.id === conv.id){ render(); loadMsgImages(); loadMsgVoices(); }
         }
       }).subscribe();
 }
@@ -2968,6 +3008,8 @@ function msgImage(body){
 function msgPreview(body){
   var pic = msgImage(body);
   if (pic) return "📷 Picture" + (pic.caption ? ": " + pic.caption : "");
+  var voice = msgVoice(body);
+  if (voice) return "🎙️ Voice note · " + voiceDurLabel(voice.dur) + (voice.caption ? ": " + voice.caption : "");
   return String(body || "");
 }
 /* Fetch picture URLs for any picture messages not cached yet. */
@@ -2993,18 +3035,197 @@ async function loadMsgImages(){
     if (wasTyping) refocus("msg-input");
   }
 }
+/* ---------- Voice notes 🎙️💬 ----------
+   Tap 🎙️ in a chat, talk (up to 60 seconds), tap ⏹, preview it,
+   add an optional caption, tap ➤. Same storage pattern as picture
+   messages: the audio data URL lives in posts.image_url (a text
+   column) on a hidden post row ([[LINKUP_CHATVOICE]], filtered
+   out of Feed/Profile/Explore/counts like stories and chat
+   pictures) and the message carries
+   [[LINKUP_MSG_VOICE:<postId>|<seconds>|<caption>]].
+   Device-local chats keep the audio inline instead. Typing the
+   marker yourself sends it as a normal message. */
+var VOICE_MAX_SECS = 60;
+var voiceRecorder = null, voiceStream = null, voiceChunks = [], voiceTimer = null, voiceStartedAt = 0, voiceDiscard = false;
+function voiceDurLabel(secs){
+  secs = Math.max(0, Math.round(Number(secs) || 0));
+  return Math.floor(secs / 60) + ":" + ("0" + (secs % 60)).slice(-2);
+}
+function safeAudioUrl(u){
+  return (typeof u === "string"
+    && /^data:audio\/(webm|mp4|mpeg|ogg|wav|x-m4a|aac|3gpp);base64,[A-Za-z0-9+/=]+$/.test(u)) ? u : null;
+}
+function msgVoice(body){
+  var text = String(body || "");
+  var m = text.match(/^\[\[LINKUP_MSG_VOICE:([A-Za-z0-9-]{8,64})\|(\d{1,3})\|([^\]]*)\]\]$/);
+  if (m){
+    var caption, dur = Number(m[2]);
+    try { caption = decodeURIComponent(m[3]); } catch(e){ return null; }
+    if (caption.length > 500 || dur < 1 || dur > VOICE_MAX_SECS + 5) return null;
+    return { postId: m[1], dur: dur, caption: caption, url: null };
+  }
+  if (text.length > 900000) return null;
+  m = text.match(/^\[\[LINKUP_MSG_VOICE:(\d{1,3})\|([^|\]]*)\|(data:audio\/(?:webm|mp4|mpeg|ogg|wav|x-m4a|aac|3gpp);base64,[A-Za-z0-9+/=]+)\]\]$/);
+  if (!m) return null;
+  var localCaption, localDur = Number(m[1]);
+  try { localCaption = decodeURIComponent(m[2]); } catch(e){ return null; }
+  if (localCaption.length > 500 || localDur < 1 || localDur > VOICE_MAX_SECS + 5) return null;
+  return { postId: null, dur: localDur, caption: localCaption, url: m[3] };
+}
+/* Fetch audio URLs for any voice notes not cached yet. */
+async function loadMsgVoices(){
+  var want = {};
+  state.messages.forEach(function(m){
+    var v = msgVoice(m.body);
+    if (v && v.postId && !(v.postId in state.msgVoices)
+        && !state.msgVoicesLoading[v.postId]) want[v.postId] = true;
+  });
+  var ids = Object.keys(want);
+  if (!ids.length) return;
+  ids.forEach(function(id){ state.msgVoicesLoading[id] = true; });
+  var res = await sb.from("posts").select("id,image_url").in("id", ids);
+  ids.forEach(function(id){ delete state.msgVoicesLoading[id]; });
+  if (res.error) return; /* bubbles keep "Loading voice note…", next refresh retries */
+  var found = {};
+  (res.data || []).forEach(function(r){ found[r.id] = safeAudioUrl(r.image_url); });
+  ids.forEach(function(id){ state.msgVoices[id] = found[id] || null; });
+  if (state.tab === "chats" && state.activeConv && !state.voiceRecording){
+    var wasTyping = document.activeElement && document.activeElement.id === "msg-input";
+    render();
+    if (wasTyping) refocus("msg-input");
+  }
+}
+function stopVoiceTracks(){
+  if (voiceTimer){ clearInterval(voiceTimer); voiceTimer = null; }
+  if (voiceStream){ voiceStream.getTracks().forEach(function(t){ t.stop(); }); voiceStream = null; }
+}
+function cancelVoiceRecording(){
+  if (!voiceRecorder && !state.voiceRecording) return;
+  voiceDiscard = true;
+  var rec = voiceRecorder; voiceRecorder = null;
+  state.voiceRecording = false; state.voiceRecSecs = 0;
+  stopVoiceTracks();
+  if (rec && rec.state !== "inactive"){ try { rec.stop(); } catch(e){} }
+}
+async function startVoiceRecording(){
+  if (state.voiceRecording || state.msgSending || !state.activeConv) return;
+  if (state.msgImage){
+    state.chatsError = "Send or remove the attached picture first, then record your voice note 🎙️";
+    render(); return;
+  }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === "undefined"){
+    state.chatsError = "Voice notes need a browser with a microphone recorder — try Chrome or Safari on your phone 🎙️";
+    render(); return;
+  }
+  state.msgDraft = val("msg-input") || state.msgDraft;
+  var stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch(e){
+    state.chatsError = "Microphone permission was not given, so nothing was recorded. Allow the microphone for Linkup, then tap 🎙️ again.";
+    render(); return;
+  }
+  if (!state.activeConv || state.tab !== "chats"){
+    stream.getTracks().forEach(function(t){ t.stop(); }); return;
+  }
+  var mime = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus", "audio/ogg"]
+    .find(function(t){ try { return MediaRecorder.isTypeSupported(t); } catch(e){ return false; } });
+  var rec;
+  try {
+    rec = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 24000 } : { audioBitsPerSecond: 24000 });
+  } catch(e){
+    try { rec = new MediaRecorder(stream); }
+    catch(e2){
+      stream.getTracks().forEach(function(t){ t.stop(); });
+      state.chatsError = "This browser could not start recording — try Chrome or Safari on your phone 🎙️";
+      render(); return;
+    }
+  }
+  voiceStream = stream; voiceRecorder = rec; voiceChunks = []; voiceDiscard = false;
+  voiceStartedAt = Date.now();
+  state.voiceRecording = true; state.voiceRecSecs = 0; state.chatsError = "";
+  rec.ondataavailable = function(e){ if (e.data && e.data.size) voiceChunks.push(e.data); };
+  rec.onstop = function(){
+    var discard = voiceDiscard; voiceDiscard = false;
+    var secs = Math.max(1, Math.min(VOICE_MAX_SECS, Math.round((Date.now() - voiceStartedAt) / 1000)));
+    var type = String(rec.mimeType || mime || "audio/webm").split(";")[0];
+    var blob = new Blob(voiceChunks, { type: type });
+    voiceChunks = []; voiceRecorder = null;
+    stopVoiceTracks();
+    state.voiceRecording = false; state.voiceRecSecs = 0;
+    if (discard){ if (state.tab === "chats" && state.activeConv) render(); return; }
+    if (!blob.size){
+      state.chatsError = "That recording came out empty — tap 🎙️ and try again.";
+      render(); return;
+    }
+    var reader = new FileReader();
+    reader.onload = function(){
+      var dataUrl = String(reader.result || "");
+      /* FileReader may keep codec params in the type; normalise. */
+      dataUrl = dataUrl.replace(/^data:[^;]+(;codecs=[^;,]+)?;base64,/, "data:" + type + ";base64,");
+      if (!safeAudioUrl(dataUrl) || dataUrl.length > 850000){
+        state.chatsError = "That voice note is too big to send — record a shorter one (under a minute) 🎙️";
+        render(); return;
+      }
+      state.msgVoice = dataUrl; state.msgVoiceDur = secs; state.msgVoicePostId = null;
+      state.chatsError = "";
+      render();
+      var el = document.getElementById("msg-input"); if (el) el.focus();
+    };
+    reader.onerror = function(){
+      state.chatsError = "That recording could not be read — tap 🎙️ and try again.";
+      render();
+    };
+    reader.readAsDataURL(blob);
+  };
+  rec.start(250);
+  render();
+  voiceTimer = setInterval(function(){
+    state.voiceRecSecs = Math.floor((Date.now() - voiceStartedAt) / 1000);
+    var el = document.getElementById("voice-rec-time");
+    if (el) el.textContent = voiceDurLabel(Math.min(state.voiceRecSecs, VOICE_MAX_SECS));
+    if (state.voiceRecSecs >= VOICE_MAX_SECS) stopVoiceRecording();
+  }, 250);
+}
+function stopVoiceRecording(){
+  if (voiceRecorder && voiceRecorder.state !== "inactive"){
+    voiceDiscard = false;
+    try { voiceRecorder.stop(); } catch(e){ cancelVoiceRecording(); render(); }
+  }
+}
 async function sendMessage(){
-  if (state.msgSending || state.msgImageBusy || !state.activeConv) return;
+  if (state.msgSending || state.msgImageBusy || state.voiceRecording || !state.activeConv) return;
   var caption = val("msg-input").trim();
   var picUrl = state.msgImage;
-  if (!caption && !picUrl) return;
-  if (picUrl && caption.length > 500){
-    state.chatsError = "That caption is too long for a picture (500 characters max) — shorten it and tap ➤ again. Your picture is still attached.";
+  var voiceUrl = state.msgVoice;
+  if (!caption && !picUrl && !voiceUrl) return;
+  if ((picUrl || voiceUrl) && caption.length > 500){
+    state.chatsError = "That caption is too long for a " + (voiceUrl ? "voice note" : "picture") + " (500 characters max) — shorten it and tap ➤ again. It is still attached.";
     render(); return;
   }
   state.msgSending = true; state.msgReactPicker = null; render();
   var body = caption;
-  if (picUrl && state.activeConv.local_only){
+  if (voiceUrl && state.activeConv.local_only){
+    body = "[[LINKUP_MSG_VOICE:" + state.msgVoiceDur + "|" + encodeURIComponent(caption) + "|" + voiceUrl + "]]";
+  } else if (voiceUrl){
+    if (!state.msgVoicePostId){
+      var vup = await sb.from("posts")
+        .insert({ author_id: state.me.id, body: "🎙️\n[[LINKUP_CHATVOICE]]", image_url: voiceUrl })
+        .select().single();
+      if (vup.error || !vup.data){
+        state.msgSending = false;
+        state.chatsError = "That voice note did not upload"
+          + (vup.error && vup.error.message ? " (" + vup.error.message + ")" : "")
+          + " — it is still attached, check your connection and tap ➤ again.";
+        render();
+        var vel = document.getElementById("msg-input"); if (vel) vel.focus();
+        return;
+      }
+      state.msgVoicePostId = vup.data.id;
+      state.msgVoices[vup.data.id] = voiceUrl;
+    }
+    body = "[[LINKUP_MSG_VOICE:" + state.msgVoicePostId + "|" + state.msgVoiceDur + "|" + encodeURIComponent(caption) + "]]";
+  } else if (picUrl && state.activeConv.local_only){
     body = "[[LINKUP_MSG_IMG:" + encodeURIComponent(caption) + "|" + picUrl + "]]";
   } else if (picUrl){
     if (!state.msgImagePostId){
@@ -3024,7 +3245,7 @@ async function sendMessage(){
       state.msgImages[up.data.id] = picUrl;
     }
     body = "[[LINKUP_MSG_IMG:" + state.msgImagePostId + "|" + encodeURIComponent(caption) + "]]";
-  } else if (msgReaction(body) || msgImage(body)){
+  } else if (msgReaction(body) || msgImage(body) || msgVoice(body)){
     body += "\u200b"; /* typed marker stays a normal message */
   }
   var res = state.activeConv.local_only
@@ -3035,14 +3256,15 @@ async function sendMessage(){
   if (res.error && !state.activeConv.local_only){
     /* Keep picture + caption attached so one more tap retries
        (the uploaded picture is reused, not uploaded twice). */
-    state.chatsError = "That " + (picUrl ? "picture" : "message") + " did not send"
+    state.chatsError = "That " + (voiceUrl ? "voice note" : picUrl ? "picture" : "message") + " did not send"
       + (res.error.message ? " (" + res.error.message + ")" : "")
       + " — it is still here, check your connection and tap ➤ again.";
     render();
     var el0 = document.getElementById("msg-input"); if (el0) el0.focus();
     return;
   }
-  state.msgDraft = ""; state.msgImage = null; state.msgImagePostId = null; state.chatsError = "";
+  state.msgDraft = ""; state.msgImage = null; state.msgImagePostId = null;
+  state.msgVoice = null; state.msgVoicePostId = null; state.msgVoiceDur = 0; state.chatsError = "";
   if (res.error){ /* device-local conversation */
     var localMsg = { id: "local-" + Date.now(), conversation_id: state.activeConv.id,
       sender_id: state.me.id, body: body, created_at: new Date().toISOString() };
@@ -3108,7 +3330,7 @@ async function refreshMessages(){
   var convId = state.activeConv.id;
   var res = await sb.from("messages").select("*").eq("conversation_id", convId)
     .order("created_at", { ascending: true }).limit(200);
-  if (res.data && state.activeConv && state.activeConv.id === convId){ state.messages = res.data; loadMsgImages(); }
+  if (res.data && state.activeConv && state.activeConv.id === convId){ state.messages = res.data; loadMsgImages(); loadMsgVoices(); }
 }
 async function toggleMsgReaction(id, rid){
   if (!state.activeConv || state.msgReacting[id]
@@ -3248,7 +3470,7 @@ function switchTab(tab){
   if (tab !== "feed" && state.storyViewer){ clearStoryTimer(); state.storyViewer = null; state.storyDeleteArm = null; }
   state.tab = tab; state.profileSaved = false; state.deleteArmId = null; state.postNote = "";
   if (tab !== "feed" && tab !== "profile") state.themeNote = "";
-  if (tab !== "chats"){ state.activeConv = null; state.msgImage = null; state.msgImagePostId = null; state.msgImageView = null; }
+  if (tab !== "chats"){ cancelVoiceRecording(); state.activeConv = null; state.msgImage = null; state.msgImagePostId = null; state.msgImageView = null; state.msgVoice = null; state.msgVoicePostId = null; state.msgVoiceDur = 0; }
   render();
   if (tab === "feed"){ loadBerrySuggestion(); loadFeed(); loadStories(); loadNotifications(); loadFollowingIds(); }
   if (tab === "chats" && !state.activeConv) loadConversations().then(render);
@@ -3381,7 +3603,15 @@ app.addEventListener("click", function(e){
     var conv = state.conversations.find(function(c){ return c.id === id; });
     if (conv) openConversation(conv);
   }
-  else if (action === "back-chats"){ state.activeConv = null; state.msgDraft = ""; state.msgReactPicker = null; state.msgImage = null; state.msgImagePostId = null; state.msgImageView = null; render(); loadConversations().then(render); }
+  else if (action === "back-chats"){ cancelVoiceRecording(); state.activeConv = null; state.msgDraft = ""; state.msgReactPicker = null; state.msgImage = null; state.msgImagePostId = null; state.msgImageView = null; state.msgVoice = null; state.msgVoicePostId = null; state.msgVoiceDur = 0; render(); loadConversations().then(render); }
+  else if (action === "msg-voice-start") startVoiceRecording();
+  else if (action === "msg-voice-stop") stopVoiceRecording();
+  else if (action === "msg-voice-cancel"){ cancelVoiceRecording(); render(); }
+  else if (action === "msg-voice-remove"){
+    state.msgDraft = val("msg-input") || state.msgDraft;
+    state.msgVoice = null; state.msgVoicePostId = null; state.msgVoiceDur = 0; render();
+    var vf = document.getElementById("msg-input"); if (vf) vf.focus();
+  }
   else if (action === "send-msg") sendMessage();
   else if (action === "msg-img-attach"){
     state.msgDraft = val("msg-input") || state.msgDraft;
@@ -3485,6 +3715,10 @@ app.addEventListener("change", async function(e){
   }
   if (e.target.id === "avatar-input" && e.target.files && e.target.files[0]) changeAvatar(e.target.files[0]);
   if (e.target.id === "msg-image-input" && e.target.files && e.target.files[0]){
+    if (state.msgVoice){
+      state.chatsError = "Send or remove the voice note first, then attach a picture 📷";
+      e.target.value = ""; render(); return;
+    }
     state.msgDraft = val("msg-input") || state.msgDraft;
     state.msgImageBusy = true; render();
     try {
