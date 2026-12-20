@@ -239,39 +239,71 @@ html[data-theme="light"] .poll-editor input{background:rgba(255,255,255,.92)}
 .react-btn .rc{font-size:13px;font-weight:750}
 .react-btn.mine{background:linear-gradient(90deg,rgba(232,54,79,.85),rgba(123,47,247,.85));border-color:transparent;color:#fff;box-shadow:var(--glow)}
 html[data-theme="light"] .react-btn{background:rgba(0,0,0,.04);border-color:rgba(0,0,0,.08)}
-.story-rail{display:flex;gap:14px;overflow-x:auto;padding:8px 16px 14px;scrollbar-width:none}
+.story-rail{display:flex;gap:14px;overflow-x:auto;padding:8px 16px 12px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
 .story-rail::-webkit-scrollbar{display:none}
-.story-item{position:relative;flex:0 0 auto;width:74px;display:flex;flex-direction:column;align-items:center;gap:6px;color:var(--text)}
-.story-ring{padding:3px;border-radius:50%;background:var(--grad);box-shadow:var(--glow)}
+.story-item{position:relative;flex:0 0 auto;width:76px;display:flex;flex-direction:column;align-items:center;gap:6px;color:var(--text);padding:2px 0}
+.story-main{display:flex;flex-direction:column;align-items:center;gap:6px;color:inherit;width:76px;padding:0}
+.story-ring{display:block;padding:3px;border-radius:50%;background:var(--grad);box-shadow:var(--glow)}
 .story-ring.seen{background:rgba(140,140,160,.45);box-shadow:none}
 .story-ring .avatar{width:58px;height:58px;font-size:22px;border:3px solid var(--bg);box-shadow:none}
-.story-add-ring{background:rgba(255,255,255,.08);border:2px dashed rgba(255,255,255,.3);box-shadow:none}
-.story-plus{position:absolute;top:43px;right:5px;width:24px;height:24px;border-radius:50%;background:var(--grad);color:#fff;font-weight:900;display:grid;place-items:center;border:2px solid var(--bg);z-index:2}
-.story-name{max-width:74px;font-size:12px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.story-count{position:absolute;top:-2px;right:2px;min-width:21px;height:21px;padding:0 6px;border-radius:99px;background:var(--grad);color:#fff;font-size:11.5px;font-weight:850;display:grid;place-items:center;z-index:2}
-.story-editor{background:var(--card);border:1px solid rgba(232,54,79,.45);border-radius:var(--radius);padding:16px;margin:0 16px 18px;box-shadow:var(--shadow)}
-.story-editor h2{font-size:18px;margin-bottom:4px}
-.story-editor textarea{width:100%;background:rgba(23,23,31,.9);border:1px solid var(--line);border-radius:15px;padding:13px 15px;outline:none;resize:none;min-height:82px;font-size:16px;line-height:1.5;margin-top:10px}
-.story-editor textarea:focus{border-color:var(--purple);box-shadow:0 0 0 3px rgba(123,47,247,.2)}
-.story-viewer{position:fixed;inset:0;left:50%;transform:translateX(-50%);width:min(480px,100%);z-index:80;background:rgba(0,0,0,.96);color:#fff;display:flex;flex-direction:column;animation:rise .25s ease both}
+.story-add-ring{background:rgba(255,255,255,.08);border:2px dashed rgba(255,255,255,.35);box-shadow:none;padding:1px}
+.story-plus{position:absolute;top:42px;right:4px;width:27px;height:27px;min-height:27px;border-radius:50%;background:var(--grad);color:#fff;font-size:18px;font-weight:900;display:grid;place-items:center;border:2px solid var(--bg);z-index:3;box-shadow:var(--glow)}
+.story-name{max-width:76px;font-size:12px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.story-count{position:absolute;top:-2px;right:2px;min-width:21px;height:21px;padding:0 6px;border-radius:99px;background:var(--grad);color:#fff;font-size:11.5px;font-weight:850;display:grid;place-items:center;z-index:2;pointer-events:none}
+.story-editor{position:fixed;inset:0;left:50%;transform:translateX(-50%);width:min(480px,100%);height:100dvh;z-index:85;background:#050508;color:#fff;display:flex;flex-direction:column;animation:rise .25s ease both}
+.story-editor-head{display:flex;align-items:center;gap:10px;padding:calc(14px + env(safe-area-inset-top,0px)) 16px 10px}
+.story-editor-head h2{font-size:19px;flex:1}
+.story-editor-head p{color:rgba(255,255,255,.68);font-size:12.5px;margin-top:2px}
+.story-x{width:42px;height:42px;border-radius:50%;background:rgba(255,255,255,.1);color:#fff;font-size:25px;display:grid;place-items:center;flex-shrink:0}
+.story-preview{position:relative;flex:1;min-height:220px;margin:4px 12px;border-radius:24px;overflow:hidden;background:linear-gradient(155deg,#e8364f,#7b2ff7 58%,#2563eb);display:grid;place-items:center}
+.story-preview img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.story-preview-text{position:relative;z-index:2;max-width:88%;max-height:82%;overflow-y:auto;text-align:center;font-size:clamp(25px,7vw,38px);font-weight:850;line-height:1.28;white-space:pre-wrap;word-break:break-word;text-shadow:0 3px 18px rgba(0,0,0,.45);scrollbar-width:none}
+.story-preview-text.long{font-size:clamp(20px,5.6vw,29px)}
+.story-preview-text.xlong{font-size:clamp(16px,4.6vw,22px);line-height:1.4}
+.story-preview-caption{position:absolute;z-index:2;left:16px;right:16px;bottom:18px;max-height:42%;overflow-y:auto;background:rgba(0,0,0,.58);backdrop-filter:blur(10px);border-radius:16px;padding:13px 16px;text-align:center;font-size:17px;font-weight:700;line-height:1.45;white-space:pre-wrap;word-break:break-word;scrollbar-width:none}
+.story-preview-empty{position:relative;z-index:2;text-align:center;padding:24px;color:rgba(255,255,255,.92);font-weight:750;line-height:1.55}
+.story-preview-empty span{display:block;font-size:42px;margin-bottom:10px}
+.story-remove-pic{position:absolute;z-index:4;top:12px;right:12px;background:rgba(0,0,0,.62);color:#fff;border-radius:999px;padding:9px 14px;font-weight:750;font-size:13.5px}
+.story-editor-foot{padding:12px 16px calc(14px + env(safe-area-inset-bottom,0px))}
+.story-editor textarea{width:100%;background:rgba(255,255,255,.09);border:1px solid rgba(255,255,255,.18);border-radius:16px;padding:13px 15px;outline:none;resize:none;min-height:64px;max-height:120px;font-size:16px;line-height:1.45;color:#fff}
+.story-editor textarea:focus{border-color:#c084fc;box-shadow:0 0 0 3px rgba(123,47,247,.3)}
+.story-editor .composer-hint{color:#ffb3c0}
+.story-editor-row{display:flex;align-items:center;gap:9px;margin-top:11px}
+.story-editor-row .attach-btn{background:rgba(255,255,255,.11);color:#fff;padding:11px 15px}
+.story-editor-row .post-btn{margin-left:auto;padding:12px 22px}
+.story-count-chars{color:rgba(255,255,255,.55);font-size:12px}
+.story-busy{opacity:.55;pointer-events:none}
+.story-viewer{position:fixed;inset:0;left:50%;transform:translateX(-50%);width:min(480px,100%);height:100dvh;z-index:80;background:rgba(0,0,0,.97);color:#fff;display:flex;flex-direction:column;animation:rise .25s ease both}
 .story-progress{display:flex;gap:5px;padding:calc(12px + env(safe-area-inset-top,0px)) 14px 8px}
 .story-progress span{flex:1;height:3.5px;border-radius:99px;background:rgba(255,255,255,.28);overflow:hidden}
-.story-progress span.done{background:#fff}
-.story-head{display:flex;align-items:center;gap:11px;padding:6px 14px 10px}
+.story-progress span i{display:block;height:100%;width:0;background:#fff;border-radius:99px}
+.story-progress span.done i{width:100%}
+.story-progress span.current i{animation:story-fill 6s linear forwards}
+.story-viewer.paused .story-progress span.current i{animation-play-state:paused}
+@keyframes story-fill{from{width:0}to{width:100%}}
+.story-head{display:flex;align-items:center;gap:10px;padding:6px 14px 10px}
+.story-head .avatar{width:40px;height:40px}
 .story-head .grow{flex:1;min-width:0}
-.story-close{font-size:28px;line-height:1;padding:6px 10px;color:#fff}
-.story-stage{position:relative;flex:1;min-height:0;margin:0 12px;border-radius:24px;overflow:hidden;background:linear-gradient(155deg,#e8364f,#7b2ff7 58%,#2563eb);display:grid;place-items:center}
-.story-stage img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.story-text{position:relative;z-index:2;max-width:88%;text-align:center;font-size:clamp(25px,7vw,38px);font-weight:850;line-height:1.28;white-space:pre-wrap;word-break:break-word;text-shadow:0 3px 18px rgba(0,0,0,.45)}
-.story-caption{position:absolute;z-index:2;left:16px;right:16px;bottom:18px;background:rgba(0,0,0,.58);backdrop-filter:blur(10px);border-radius:16px;padding:13px 16px;text-align:center;font-size:17px;font-weight:700;line-height:1.45;white-space:pre-wrap;word-break:break-word}
-.story-nav{position:absolute;z-index:3;top:50%;transform:translateY(-50%);width:42px;height:42px;border-radius:50%;background:rgba(0,0,0,.42);color:#fff;font-size:25px;display:grid;place-items:center}
-.story-nav.prev{left:10px}.story-nav.next{right:10px}
-.story-foot{padding:12px 16px calc(16px + env(safe-area-inset-bottom,0px));text-align:center}
-.story-foot .reactions{justify-content:center;margin-top:0}
-.story-foot .react-btn{background:rgba(255,255,255,.13);border-color:rgba(255,255,255,.16);color:#fff;padding:10px 15px;font-size:19px}
-.story-foot p{color:rgba(255,255,255,.72);font-size:12.5px;margin-top:10px}
-html[data-theme="light"] .story-add-ring{background:rgba(0,0,0,.05);border-color:rgba(0,0,0,.25)}
-html[data-theme="light"] .story-editor textarea{background:rgba(255,255,255,.92)}
+.story-head .post-meta{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:rgba(255,255,255,.68)}
+.story-close{font-size:28px;line-height:1;padding:6px 8px;color:#fff;flex-shrink:0}
+.story-head-btn{background:rgba(255,255,255,.12);color:#fff;border-radius:999px;padding:8px 12px;font-size:13px;font-weight:750;flex-shrink:0}
+.story-head-btn.danger{background:rgba(232,54,79,.9)}
+.story-stage{position:relative;flex:1;min-height:0;margin:0 12px;border-radius:24px;overflow:hidden;background:linear-gradient(155deg,#e8364f,#7b2ff7 58%,#2563eb);display:grid;place-items:center;touch-action:pan-y;user-select:none;-webkit-user-select:none}
+.story-stage img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
+.story-text{position:relative;z-index:2;max-width:88%;max-height:86%;overflow-y:auto;text-align:center;font-size:clamp(25px,7vw,38px);font-weight:850;line-height:1.28;white-space:pre-wrap;word-break:break-word;text-shadow:0 3px 18px rgba(0,0,0,.45);scrollbar-width:none}
+.story-text.long{font-size:clamp(20px,5.6vw,29px)}
+.story-text.xlong{font-size:clamp(16px,4.6vw,22px);line-height:1.4}
+.story-caption{position:absolute;z-index:2;left:16px;right:16px;bottom:18px;max-height:42%;overflow-y:auto;background:rgba(0,0,0,.58);backdrop-filter:blur(10px);border-radius:16px;padding:13px 16px;text-align:center;font-size:17px;font-weight:700;line-height:1.45;white-space:pre-wrap;word-break:break-word;scrollbar-width:none}
+.story-nav{position:absolute;z-index:3;top:50%;transform:translateY(-50%);width:38px;height:38px;border-radius:50%;background:rgba(0,0,0,.38);color:#fff;font-size:24px;display:grid;place-items:center}
+.story-nav.prev{left:8px}.story-nav.next{right:8px}
+.story-foot{padding:12px 14px calc(14px + env(safe-area-inset-bottom,0px));text-align:center}
+.story-foot .reactions{justify-content:center;margin-top:0;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+.story-foot .reactions::-webkit-scrollbar{display:none}
+.story-foot .react-btn{background:rgba(255,255,255,.13);border-color:rgba(255,255,255,.16);color:#fff;padding:10px 13px;font-size:19px;flex-shrink:0}
+.story-foot p{color:rgba(255,255,255,.68);font-size:12.5px;margin-top:9px;line-height:1.45}
+.story-foot .story-reply{margin-top:10px;background:rgba(255,255,255,.12);color:#fff;border:1px solid rgba(255,255,255,.18);border-radius:999px;padding:10px 20px;font-weight:750}
+html[data-theme="light"] .story-add-ring{background:rgba(0,0,0,.05);border-color:rgba(0,0,0,.28)}
+@media (prefers-reduced-motion:reduce){.story-progress span.current i{animation:none;width:100%}}
 </style>
 </head>
 <body>
@@ -384,6 +416,7 @@ Query.prototype.update = function(vals){ this.method = "PATCH"; this.body = vals
 Query.prototype.delete = function(){ this.method = "DELETE"; return this; };
 Query.prototype.eq = function(c,v){ this.params.push(c + "=eq." + encodeURIComponent(v)); return this; };
 Query.prototype.neq = function(c,v){ this.params.push(c + "=neq." + encodeURIComponent(v)); return this; };
+Query.prototype.gte = function(c,v){ this.params.push(c + "=gte." + encodeURIComponent(v)); return this; };
 Query.prototype.in = function(c,vals){ this.params.push(c + "=in.(" + vals.map(encodeURIComponent).join(",") + ")"); return this; };
 Query.prototype.or = function(expr){ this.params.push("or=(" + expr + ")"); return this; };
 Query.prototype.ilike = function(c,v){ this.params.push(c + "=ilike." + encodeURIComponent("*" + v + "*")); return this; };
@@ -493,7 +526,8 @@ var state = {
   pollOpen: false, pollOptions: ["", ""], pollVoting: {}, reacting: {},
   stories: [], storiesLoading: false, storiesError: "", storySeen: {},
   storyOpen: false, storyText: "", storyImage: null, storyBusy: false,
-  storyHint: "", storyViewer: null, storyNote: ""
+  storyHint: "", storyViewer: null, storyNote: "", storyDeleteArm: null,
+  storyDeleting: false, storyViewerNote: "", storyDeletedIds: {}
 };
 var feedChannel = null, msgChannel = null, badgeSeq = 0;
 
@@ -763,6 +797,7 @@ async function reactToPost(id, rid){
     post.reactions.mine = next;
   });
   state.reacting[id] = true; render();
+  if (state.storyViewer) scheduleStoryAdvance();
   var old = await sb.from("post_comments").select("id,body").eq("post_id", id).eq("author_id", state.me.id);
   var mine = (old.data || []).filter(function(x){ return !!reactionId(x.body); });
   for (var i = 0; i < mine.length; i++)
@@ -772,7 +807,7 @@ async function reactToPost(id, rid){
     res = await sb.from("post_comments").insert({ post_id: id, author_id: state.me.id, body: "[[LINKUP_REACT:" + next + "]]" });
   delete state.reacting[id];
   if (res.error){ loadFeed(); loadStories(); if (state.tab === "saved") loadSavedPosts(); }
-  else render();
+  else { render(); if (state.storyViewer) scheduleStoryAdvance(); }
 }
 /* ---------- Stories ✨ (24 hours) ----------
    A story is a real post whose body ends with a hidden marker
@@ -781,7 +816,9 @@ async function reactToPost(id, rid){
    as rings at the top of Feed for 24 hours, and can receive the
    same emoji reactions as posts. Seen state is per user/device. */
 var STORY_MS = 24 * 60 * 60 * 1000;
-var storyTimer = null;
+var STORY_VIEW_MS = 6000;
+var storyTimer = null, storyTimerEndsAt = 0, storyTimerLeft = STORY_VIEW_MS;
+var storyLoadSeq = 0;
 function parseStory(body){
   var m = String(body || "").match(/\n?\[\[LINKUP_STORY\]\]\s*$/);
   if (!m) return null;
@@ -800,6 +837,10 @@ function storyTimeLeft(row){
   if (mins < 60) return mins + "m left";
   return Math.ceil(mins / 60) + "h left";
 }
+function storyTextClass(text){
+  var n = String(text || "").length;
+  return n > 320 ? " xlong" : n > 170 ? " long" : "";
+}
 function storySeenKey(){ return "linkup_story_seen:" + state.me.id; }
 function loadStorySeen(){
   try {
@@ -810,7 +851,6 @@ function loadStorySeen(){
 function markStorySeen(id){
   if (!state.me || state.storySeen[id]) return;
   state.storySeen[id] = Date.now();
-  /* Keep the seen list bounded: stories expire in a day anyway. */
   var keys = Object.keys(state.storySeen);
   if (keys.length > 300){
     keys.sort(function(a,b){ return state.storySeen[a] - state.storySeen[b]; });
@@ -819,8 +859,9 @@ function markStorySeen(id){
   try { safeStorage.setItem(storySeenKey(), JSON.stringify(state.storySeen)); } catch(e){}
 }
 function groupStories(){
-  var byAuthor = {};
+  var byAuthor = {}, now = Date.now();
   state.stories.forEach(function(story){
+    if (!storyIsLive(story, now) || state.storyDeletedIds[story.id]) return;
     if (!byAuthor[story.author_id])
       byAuthor[story.author_id] = { author: story.author || {}, authorId: story.author_id, stories: [] };
     byAuthor[story.author_id].stories.push(story);
@@ -843,43 +884,65 @@ function groupStories(){
 function storyRailHtml(){
   var groups = groupStories();
   var mine = groups.find(function(g){ return g.authorId === state.me.id; });
+  /* One own-story item (Instagram style): tap the picture to view
+     your story, tap the ＋ badge to add another. No duplicate rings. */
   var h = '<div class="story-rail" aria-label="Stories">'
-    + '<button class="story-item" data-action="story-add" aria-label="Add a story">'
-    + '<span class="story-ring story-add-ring">'+avatarHtml(state.me)+'</span>'
-    + '<span class="story-plus">＋</span><span class="story-name">Add story</span></button>';
-  if (mine){
-    h += '<button class="story-item" data-action="story-open-author" data-id="'+mine.authorId+'" aria-label="View your story">'
-      + '<span class="story-ring">'+avatarHtml(state.me)+'</span>'
-      + (mine.stories.length > 1 ? '<span class="story-count">'+mine.stories.length+'</span>' : '')
-      + '<span class="story-name">Your story</span></button>';
-  }
+    + '<div class="story-item">'
+    + '<button class="story-main" data-action="' + (mine ? "story-open-author" : "story-add") + '"'
+    + (mine ? ' data-id="' + mine.authorId + '"' : '')
+    + ' aria-label="' + (mine ? "View your story" : "Add a story") + '">'
+    + '<span class="story-ring' + (mine ? "" : " story-add-ring") + '">' + avatarHtml(state.me) + '</span>'
+    + '<span class="story-name">' + (mine ? "Your story" : "Add story") + '</span></button>'
+    + '<button class="story-plus" data-action="story-add" aria-label="Add a story">＋</button>'
+    + (mine && mine.stories.length > 1 ? '<span class="story-count">' + mine.stories.length + '</span>' : '')
+    + '</div>';
   h += groups.filter(function(g){ return g.authorId !== state.me.id; }).map(function(g){
     var a = g.author || {};
-    return '<button class="story-item" data-action="story-open-author" data-id="'+g.authorId+'" aria-label="View story from '+esc(a.username || "user")+'">'
-      + '<span class="story-ring'+(g.unseen ? "" : " seen")+'">'+avatarHtml(a)+'</span>'
-      + (g.stories.length > 1 ? '<span class="story-count">'+g.stories.length+'</span>' : '')
-      + '<span class="story-name">'+displayName(a)+'</span></button>';
+    return '<div class="story-item"><button class="story-main" data-action="story-open-author" data-id="' + g.authorId
+      + '" aria-label="View story from ' + esc(a.username || "user") + '">'
+      + '<span class="story-ring' + (g.unseen ? "" : " seen") + '">' + avatarHtml(a) + '</span>'
+      + '<span class="story-name">' + displayName(a) + '</span></button>'
+      + (g.stories.length > 1 ? '<span class="story-count">' + g.stories.length + '</span>' : '')
+      + '</div>';
   }).join("");
   h += '</div>';
-  if (state.storyNote) h += '<p class="note" style="text-align:center">'+esc(state.storyNote)+'</p>';
-  if (state.storiesError) h += '<p class="note" style="text-align:center">'+esc(state.storiesError)+'</p>';
+  if (state.storyNote) h += '<p class="note" style="text-align:center">' + esc(state.storyNote) + '</p>';
+  if (state.storiesError) h += '<p class="note" style="text-align:center">' + esc(state.storiesError) + '</p>';
   else if (!groups.length && !state.storiesLoading)
-    h += '<p class="note" style="text-align:center">✨ Stories last 24 hours — tap ＋ Add story to post the first one.</p>';
+    h += '<p class="note" style="text-align:center">✨ Stories last 24 hours — tap ＋ on your picture to post the first one.</p>';
   return h;
+}
+function storyPreviewInnerHtml(){
+  var text = String(state.storyText || "").trim();
+  if (state.storyImage){
+    return '<img src="' + esc(state.storyImage) + '" alt="Picture for your story">'
+      + (text ? '<div class="story-preview-caption" id="story-preview-text">' + esc(text) + '</div>' : '');
+  }
+  if (text)
+    return '<div class="story-preview-text' + storyTextClass(text) + '" id="story-preview-text">' + esc(text) + '</div>';
+  return '<div class="story-preview-empty" id="story-preview-text"><span>✨</span>Your story preview<br>Write below or add a picture</div>';
 }
 function storyEditorHtml(){
   if (!state.storyOpen) return "";
-  return '<section class="story-editor" aria-label="Create a story">'
-    + '<h2>✨ New story</h2><p class="post-meta">Text, a picture, or both. It disappears after 24 hours.</p>'
-    + '<textarea id="story-text" maxlength="500" placeholder="What is happening right now?">'+esc(state.storyText)+'</textarea>'
-    + (state.storyImage ? '<div class="composer-preview"><img src="'+esc(state.storyImage)+'" alt="Picture for your story">'
-        + '<button class="preview-remove" data-action="story-remove-image" aria-label="Remove story picture">×</button></div>' : '')
-    + (state.storyHint ? '<p class="composer-hint" id="story-hint">'+esc(state.storyHint)+'</p>' : '')
-    + '<div class="composer-row"><label class="attach-btn" for="story-image-input">📷 Picture</label>'
-    + '<span class="poll-tools"><button class="attach-btn" data-action="story-cancel">Cancel</button>'
-    + '<button class="post-btn" data-action="story-post" '+(state.storyBusy ? "disabled" : "")+'>'
-    + (state.storyBusy ? "Posting…" : "Post story")+'</button></span></div>'
-    + '<input type="file" id="story-image-input" accept="image/*" class="file-input"></section>';
+  var busy = state.storyBusy;
+  return '<section class="story-editor" role="dialog" aria-modal="true" aria-label="Create a story">'
+    + '<div class="story-editor-head"><div class="grow" style="flex:1"><h2>✨ New story</h2>'
+    + '<p>Text, a picture, or both · disappears after 24 hours</p></div>'
+    + '<button class="story-x" data-action="story-cancel" aria-label="Close story editor" ' + (busy ? "disabled" : "") + '>×</button></div>'
+    + '<div class="story-preview" id="story-preview">' + storyPreviewInnerHtml()
+    + (state.storyImage ? '<button class="story-remove-pic" data-action="story-remove-image" ' + (busy ? "disabled" : "") + '>✕ Remove picture</button>' : '')
+    + '</div>'
+    + '<div class="story-editor-foot">'
+    + '<textarea id="story-text" maxlength="500" placeholder="Write your story…" aria-label="Story text" '
+    + (busy ? "disabled" : "") + '>' + esc(state.storyText) + '</textarea>'
+    + (state.storyHint ? '<p class="composer-hint" id="story-hint">' + esc(state.storyHint) + '</p>' : '')
+    + '<div class="story-editor-row">'
+    + '<label class="attach-btn' + (busy ? " story-busy" : "") + '" for="story-image-input">📷 '
+    + (state.storyImage ? "Change picture" : "Picture") + '</label>'
+    + '<span class="story-count-chars" id="story-count">' + String(state.storyText || "").length + '/500</span>'
+    + '<button class="post-btn" data-action="story-post" ' + (busy ? "disabled" : "") + '>'
+    + (busy ? "Posting…" : "Post story") + '</button></div>'
+    + '<input type="file" id="story-image-input" accept="image/*" class="file-input"></div></section>';
 }
 function orderedStoryGroups(){
   var groups = groupStories();
@@ -901,27 +964,65 @@ function storyViewerHtml(){
   var story = group.stories[index], a = group.author || {}, img = postImageUrl(story);
   var text = cleanBody(story.body);
   if (img && text === "📷") text = "";
-  return '<section class="story-viewer" role="dialog" aria-label="Story viewer">'
+  var mine = group.authorId === state.me.id;
+  var armed = state.storyDeleteArm === story.id;
+  return '<section class="story-viewer" role="dialog" aria-modal="true" aria-label="Story viewer">'
     + '<div class="story-progress">' + group.stories.map(function(_, i){
-        return '<span class="'+(i <= index ? "done" : "")+'"></span>';
+        return '<span class="' + (i < index ? "done" : i === index ? "current" : "") + '"><i></i></span>';
       }).join("") + '</div>'
-    + '<div class="story-head">'+avatarHtml(a)
-    + '<div class="grow"><div class="post-name">'+displayName(a)+badge(a)+'</div>'
-    + '<div class="post-meta">@'+esc(a.username || "")+' · '+timeAgo(story.created_at)+' ago · '+storyTimeLeft(story)+'</div></div>'
+    + '<div class="story-head">' + avatarHtml(a)
+    + '<div class="grow"><div class="post-name">' + displayName(a) + badge(a) + '</div>'
+    + '<div class="post-meta">@' + esc(a.username || "") + ' · ' + timeAgo(story.created_at) + ' ago · ' + storyTimeLeft(story)
+    + (group.stories.length > 1 ? ' · ' + (index + 1) + '/' + group.stories.length : '') + '</div></div>'
+    + (mine
+        ? '<button class="story-head-btn" data-action="story-add" aria-label="Add another story">＋ Add</button>'
+          + '<button class="story-head-btn' + (armed ? " danger" : "") + '" data-action="story-delete" data-id="' + story.id + '" '
+          + (state.storyDeleting ? "disabled" : "") + ' aria-label="Delete this story">'
+          + (state.storyDeleting ? "Deleting…" : armed ? "Delete?" : "🗑") + '</button>'
+        : '')
     + '<button class="story-close" data-action="story-close" aria-label="Close story">×</button></div>'
-    + '<div class="story-stage">'
-    + (img ? '<img src="'+esc(img)+'" alt="Story picture">' : '')
-    + (text ? '<div class="'+(img ? "story-caption" : "story-text")+'">'+richText(text)+'</div>' : '')
+    + '<div class="story-stage" id="story-stage">'
+    + (img ? '<img src="' + esc(img) + '" alt="Story picture">' : '')
+    + (text ? '<div class="' + (img ? "story-caption" : "story-text" + storyTextClass(text)) + '">' + esc(text) + '</div>' : '')
     + '<button class="story-nav prev" data-action="story-prev" aria-label="Previous story">‹</button>'
     + '<button class="story-nav next" data-action="story-next" aria-label="Next story">›</button>'
     + '</div>'
-    + '<div class="story-foot">'+reactionsHtml(story)
-    + '<p>Tap an emoji to react · ‹ › to move · stories disappear after 24 hours</p></div>'
+    + '<div class="story-foot">' + reactionsHtml(story)
+    + (mine ? '' : '<button class="story-reply" data-action="story-reply" data-id="' + group.authorId + '">💬 Reply to ' + displayName(a) + '</button>')
+    + '<p>' + (state.storyViewerNote ? esc(state.storyViewerNote)
+        : 'Tap right/left or swipe to move · hold to pause · tap an emoji to react') + '</p></div>'
     + '</section>';
 }
-function scheduleStoryAdvance(){
-  clearTimeout(storyTimer);
-  storyTimer = setTimeout(function(){ storyStep(1); }, 6000);
+function clearStoryTimer(){
+  clearTimeout(storyTimer); storyTimer = null;
+}
+function scheduleStoryAdvance(ms){
+  clearStoryTimer();
+  storyTimerLeft = (typeof ms === "number" && ms > 0) ? ms : STORY_VIEW_MS;
+  storyTimerEndsAt = Date.now() + storyTimerLeft;
+  storyTimer = setTimeout(function(){
+    storyTimer = null;
+    var group = currentStoryGroup();
+    if (state.storyViewer && !group){
+      state.storyViewer = null; state.storyDeleteArm = null;
+      state.storyNote = "That story has expired — stories last 24 hours.";
+      render(); loadStories(); return;
+    }
+    storyStep(1);
+  }, storyTimerLeft);
+}
+function pauseStoryAdvance(){
+  if (!storyTimer) return;
+  storyTimerLeft = Math.max(400, storyTimerEndsAt - Date.now());
+  clearStoryTimer();
+  var v = document.querySelector(".story-viewer");
+  if (v) v.classList.add("paused");
+}
+function resumeStoryAdvance(){
+  if (!state.storyViewer || storyTimer) return;
+  var v = document.querySelector(".story-viewer");
+  if (v) v.classList.remove("paused");
+  scheduleStoryAdvance(storyTimerLeft);
 }
 function openStoryAuthor(authorId, storyId){
   var group = groupStories().find(function(g){ return g.authorId === authorId; });
@@ -931,20 +1032,23 @@ function openStoryAuthor(authorId, storyId){
   if (index < 0) index = 0;
   state.storyViewer = { authorId: authorId, index: index,
     order: groupStories().map(function(g){ return g.authorId; }) };
+  state.storyDeleteArm = null; state.storyViewerNote = "";
   markStorySeen(group.stories[index].id);
   render(); scheduleStoryAdvance();
   return true;
 }
 function closeStoryViewer(){
-  clearTimeout(storyTimer); storyTimer = null;
-  state.storyViewer = null; render();
+  clearStoryTimer();
+  state.storyViewer = null; state.storyDeleteArm = null; state.storyViewerNote = "";
+  render();
 }
 function storyStep(dir){
   if (!state.storyViewer) return;
   var groups = orderedStoryGroups();
   var gi = groups.findIndex(function(g){ return g.authorId === state.storyViewer.authorId; });
-  if (gi < 0){ closeStoryViewer(); return; }
+  if (gi < 0){ closeStoryViewer(); loadStories(); return; }
   var group = groups[gi], nextIndex = state.storyViewer.index + dir;
+  state.storyDeleteArm = null; state.storyViewerNote = "";
   if (nextIndex >= 0 && nextIndex < group.stories.length){
     state.storyViewer.index = nextIndex;
     markStorySeen(group.stories[nextIndex].id);
@@ -957,18 +1061,58 @@ function storyStep(dir){
   markStorySeen(nextGroup.stories[index].id);
   render(); scheduleStoryAdvance();
 }
+async function deleteStory(id){
+  if (state.storyDeleting) return;
+  if (state.storyDeleteArm !== id){
+    state.storyDeleteArm = id;
+    state.storyViewerNote = "Tap Delete? again to remove this story for everyone.";
+    pauseStoryAdvance(); render(); return;
+  }
+  state.storyDeleting = true; state.storyViewerNote = ""; pauseStoryAdvance(); render();
+  var res = await sb.from("posts").delete().eq("id", id).eq("author_id", state.me.id);
+  if (res.error){
+    /* Reactions/comments may block the delete: clear them, retry once. */
+    await sb.from("post_comments").delete().eq("post_id", id);
+    res = await sb.from("posts").delete().eq("id", id).eq("author_id", state.me.id);
+  }
+  state.storyDeleting = false; state.storyDeleteArm = null;
+  if (res.error){
+    state.storyViewerNote = "Could not delete (" + res.error.message + "). Try again.";
+    render(); scheduleStoryAdvance(); return;
+  }
+  state.storyDeletedIds[id] = true;
+  state.stories = state.stories.filter(function(x){ return String(x.id) !== String(id); });
+  var group = currentStoryGroup();
+  if (group){
+    state.storyViewer.index = Math.min(state.storyViewer.index, group.stories.length - 1);
+    markStorySeen(group.stories[state.storyViewer.index].id);
+    state.storyViewerNote = "Story deleted ✓";
+    render(); scheduleStoryAdvance();
+  } else {
+    clearStoryTimer(); state.storyViewer = null;
+    state.storyNote = "Story deleted ✓";
+    render();
+  }
+  loadStories();
+}
 async function loadStories(){
   if (!state.me) return;
+  var seq = ++storyLoadSeq;
   state.storiesLoading = true;
+  var since = new Date(Date.now() - STORY_MS).toISOString();
   var res = await sb.from("posts").select("*, author:profiles!posts_author_id_fkey(*)")
-    .ilike("body", "LINKUP_STORY").order("created_at", { ascending: false }).limit(100);
+    .ilike("body", "LINKUP_STORY").gte("created_at", since)
+    .order("created_at", { ascending: false }).limit(60);
+  if (seq !== storyLoadSeq) return; /* a newer load superseded this one */
   state.storiesLoading = false;
   if (res.error){
     state.storiesError = "Stories could not load — check your connection.";
     if (state.tab === "feed" && !state.storyOpen && !state.storyViewer && !state.composerText) render();
     return;
   }
-  var rows = (res.data || []).filter(function(r){ return storyIsLive(r); });
+  var rows = (res.data || []).filter(function(r){
+    return storyIsLive(r) && !state.storyDeletedIds[r.id];
+  });
   var ids = rows.map(function(r){ return r.id; });
   var likes = [], commentRows = [];
   if (ids.length){
@@ -976,12 +1120,22 @@ async function loadStories(){
       sb.from("post_likes").select("post_id,user_id").in("post_id", ids),
       sb.from("post_comments").select("post_id,author_id,body,created_at").in("post_id", ids)
     ]);
+    if (seq !== storyLoadSeq) return;
     likes = both[0].data || []; commentRows = both[1].data || [];
   }
-  state.stories = enrichPosts(rows, likes, commentRows);
+  var fresh = enrichPosts(rows, likes, commentRows);
+  /* Keep a just-posted story visible even if this reload raced the
+     insert and the database answer does not include it yet. */
+  var freshIds = {};
+  fresh.forEach(function(x){ freshIds[x.id] = true; });
+  var kept = state.stories.filter(function(x){
+    return !freshIds[x.id] && !state.storyDeletedIds[x.id] && storyIsLive(x)
+      && Date.now() - new Date(x.created_at).getTime() < 5 * 60 * 1000;
+  });
+  state.stories = kept.concat(fresh);
   state.storiesError = "";
   if (state.storyViewer && !currentStoryGroup()){
-    clearTimeout(storyTimer); storyTimer = null; state.storyViewer = null;
+    clearStoryTimer(); state.storyViewer = null; state.storyDeleteArm = null;
   }
   if (state.tab === "feed" && !state.storyOpen && !state.storyViewer
       && !state.composerText && !state.composerImage) render();
@@ -1009,15 +1163,21 @@ async function createStory(){
     }
   } catch(e){ res = { data: null, error: { message: (e && e.message) || "Network error" } }; }
   state.storyBusy = false;
-  if (res.error){
-    state.storyHint = "Story did not go through (" + res.error.message + "). Your text and picture are still here — check connection and tap Post story again.";
+  if (res.error || !res.data){
+    state.storyHint = "Story did not go through (" + ((res.error && res.error.message) || "no answer from server")
+      + "). Your text and picture are still here — check connection and tap Post story again.";
     render(); return;
   }
-  var newId = res.data && res.data.id;
+  /* Show it immediately from the inserted row, then refresh in the
+     background — the story must never vanish after posting. */
+  var inserted = enrichPosts([Object.assign({}, res.data, { author: state.me })], [], [])[0];
+  state.stories = [inserted].concat(state.stories.filter(function(x){
+    return String(x.id) !== String(inserted.id);
+  }));
   state.storyText = ""; state.storyImage = null; state.storyOpen = false;
   state.storyNote = "Story posted ✨ It disappears in 24 hours.";
-  await loadStories();
-  if (!newId || !openStoryAuthor(state.me.id, newId)) render();
+  if (!openStoryAuthor(state.me.id, inserted.id)) render();
+  loadStories();
 }
 function timeAgo(iso){ var s = Math.floor((Date.now() - new Date(iso).getTime())/1000);
   if (s < 60) return "now"; if (s < 3600) return Math.floor(s/60) + "m";
@@ -1239,7 +1399,7 @@ async function loadFollowingIds(){
   state.followingIds = {};
   (res.data || []).forEach(function(f){ state.followingIds[f.following_id] = true; });
   state.followingLoaded = true;
-  if (state.tab === "feed" && state.feedMode === "following" && !state.composerText) render();
+  if (state.tab === "feed" && state.feedMode === "following" && !state.composerText && !state.storyOpen && !state.storyViewer) render();
 }
 function visiblePosts(){
   if (state.feedMode === "following")
@@ -1307,7 +1467,7 @@ function feedHtml(){
 async function loadFeed(){
   var res = await sb.from("posts").select("*, author:profiles!posts_author_id_fkey(*)")
     .order("created_at", { ascending: false }).limit(80);
-  if (res.error){ state.feedError = friendlyAuthError(res.error.message, "posts save on this device until database permissions are opened"); state.feedLoading = false; if (state.tab==="feed") render(); return; }
+  if (res.error){ state.feedError = friendlyAuthError(res.error.message, "posts save on this device until database permissions are opened"); state.feedLoading = false; if (state.tab==="feed" && !state.storyOpen && !state.storyViewer) render(); return; }
   var rows = (res.data || []).filter(function(r){ return !isStoryPost(r); }), ids = rows.map(function(r){ return r.id; });
   var likes = [], commentRows = [];
   if (ids.length){
@@ -1334,7 +1494,7 @@ async function loadBerrySuggestion(){
   var f = await sb.from("follows").select("following_id")
     .eq("follower_id", state.me.id).eq("following_id", res.data.id).maybeSingle();
   state.berry = res.data; state.berryFollowing = !!f.data;
-  if (state.tab === "feed") render();
+  if (state.tab === "feed" && !state.storyOpen && !state.storyViewer && !state.composerText) render();
 }
 /* ---------- Notifications ----------
    Real events only: likes and comments on your posts, and new
@@ -1392,7 +1552,7 @@ async function loadNotifications(){
   var changed = unread !== state.notifUnread;
   state.notifUnread = unread; state.notifLoading = false; state.notifError = "";
   if (state.tab === "alerts") render();
-  else if (changed && state.tab === "feed" && !state.composerText && !state.composerImage) render();
+  else if (changed && state.tab === "feed" && !state.composerText && !state.composerImage && !state.storyOpen && !state.storyViewer) render();
   return true;
 }
 function alertsHtml(){
@@ -1540,6 +1700,7 @@ async function runExplore(q){
   if (state.tab === "explore"){ render(); refocus("explore-search"); }
 }
 function openExplore(q){
+  clearStoryTimer(); state.storyViewer = null; state.storyDeleteArm = null;
   state.tab = "explore"; state.activeConv = null;
   if (typeof q === "string" && q){
     state.exploreQuery = q; render(); runExplore(q);
@@ -2002,7 +2163,7 @@ function enterApp(){
     .subscribe();
 }
 function switchTab(tab){
-  if (tab !== "feed" && state.storyViewer){ clearTimeout(storyTimer); storyTimer = null; state.storyViewer = null; }
+  if (tab !== "feed" && state.storyViewer){ clearStoryTimer(); state.storyViewer = null; state.storyDeleteArm = null; }
   state.tab = tab; state.profileSaved = false;
   if (tab !== "feed" && tab !== "profile") state.themeNote = "";
   if (tab !== "chats") state.activeConv = null;
@@ -2060,18 +2221,30 @@ app.addEventListener("click", function(e){
   }
   else if (action === "story-add"){
     state.composerText = val("composer") || state.composerText;
+    clearStoryTimer(); state.storyViewer = null; state.storyDeleteArm = null;
     state.storyOpen = true; state.storyNote = ""; render();
     var st = document.getElementById("story-text"); if (st) st.focus();
   }
   else if (action === "story-cancel"){
+    if (state.storyBusy) return;
+    state.storyText = val("story-text") || state.storyText;
     state.storyOpen = false; state.storyHint = ""; render();
   }
-  else if (action === "story-remove-image"){ state.storyImage = null; render(); }
+  else if (action === "story-remove-image"){
+    state.storyText = val("story-text") || state.storyText;
+    state.storyImage = null; state.storyHint = ""; render();
+    var st2 = document.getElementById("story-text"); if (st2) st2.focus();
+  }
   else if (action === "story-post") createStory();
   else if (action === "story-open-author") openStoryAuthor(id);
   else if (action === "story-close") closeStoryViewer();
   else if (action === "story-prev") storyStep(-1);
   else if (action === "story-next") storyStep(1);
+  else if (action === "story-delete") deleteStory(id);
+  else if (action === "story-reply"){
+    clearStoryTimer(); state.storyViewer = null; state.storyDeleteArm = null;
+    openWith(id);
+  }
   else if (action === "poll-toggle"){
     state.composerText = val("composer") || state.composerText;
     state.pollOpen = !state.pollOpen; render();
@@ -2126,6 +2299,14 @@ app.addEventListener("input", function(e){
   if (e.target.id === "story-text"){
     state.storyText = e.target.value;
     if (state.storyHint){ state.storyHint = ""; var sh = document.getElementById("story-hint"); if (sh) sh.remove(); }
+    var pv = document.getElementById("story-preview");
+    if (pv){
+      var rm = pv.querySelector(".story-remove-pic");
+      pv.innerHTML = storyPreviewInnerHtml();
+      if (rm) pv.appendChild(rm);
+    }
+    var sc = document.getElementById("story-count");
+    if (sc) sc.textContent = e.target.value.length + "/500";
   }
   if (/^poll-opt-\d$/.test(e.target.id))
     state.pollOptions[Number(e.target.id.slice(-1))] = e.target.value;
@@ -2165,7 +2346,7 @@ app.addEventListener("change", async function(e){
     state.storyText = val("story-text") || state.storyText;
     try {
       state.storyImage = await compressImage(e.target.files[0], 1280, false);
-      state.storyHint = "Picture added ✓ Now tap Post story.";
+      state.storyHint = "Picture added ✓ Add words if you like, then tap Post story.";
     } catch(err){ state.storyHint = err.message; }
     e.target.value = "";
     render();
@@ -2174,11 +2355,51 @@ app.addEventListener("change", async function(e){
 });
 app.addEventListener("keydown", function(e){
   if (e.key === "Escape" && state.storyViewer){ closeStoryViewer(); return; }
+  if (e.key === "Escape" && state.storyOpen && !state.storyBusy){
+    state.storyText = val("story-text") || state.storyText;
+    state.storyOpen = false; state.storyHint = ""; render(); return;
+  }
+  if (state.storyViewer && e.key === "ArrowRight"){ storyStep(1); return; }
+  if (state.storyViewer && e.key === "ArrowLeft"){ storyStep(-1); return; }
   if (e.key !== "Enter") return;
   if (e.target.id === "f-email" || e.target.id === "f-username") enterTestMode();
   else if (e.target.id === "comment-input"){ var b = document.querySelector('[data-action="add-comment"]'); if (b) addComment(b.getAttribute("data-id")); }
   else if (e.target.id === "msg-input") sendMessage();
   else if (e.target.id === "explore-search"){ clearTimeout(exploreTimer); runExplore(e.target.value); }
+});
+
+/* Story viewer gestures: tap left/right third, swipe, hold to pause. */
+var storyPointer = null;
+app.addEventListener("pointerdown", function(e){
+  if (!state.storyViewer) return;
+  var stage = e.target.closest ? e.target.closest(".story-stage") : null;
+  if (!stage || e.target.closest("button")) return;
+  storyPointer = { x: e.clientX, y: e.clientY, at: Date.now(), held: false };
+  storyPointer.holdTimer = setTimeout(function(){
+    if (storyPointer){ storyPointer.held = true; pauseStoryAdvance(); }
+  }, 320);
+});
+app.addEventListener("pointerup", function(e){
+  if (!storyPointer || !state.storyViewer){ storyPointer = null; return; }
+  var start = storyPointer; storyPointer = null;
+  clearTimeout(start.holdTimer);
+  var dx = e.clientX - start.x, dy = e.clientY - start.y;
+  if (start.held){ resumeStoryAdvance(); return; }
+  if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy)){ storyStep(dx < 0 ? 1 : -1); return; }
+  if (Math.abs(dx) < 12 && Math.abs(dy) < 12){
+    var stage = document.getElementById("story-stage");
+    if (stage){
+      var r = stage.getBoundingClientRect(), rel = (e.clientX - r.left) / Math.max(1, r.width);
+      storyStep(rel < 0.34 ? -1 : 1);
+    }
+  }
+});
+app.addEventListener("pointercancel", function(){
+  if (storyPointer){ clearTimeout(storyPointer.holdTimer); storyPointer = null; resumeStoryAdvance(); }
+});
+document.addEventListener("visibilitychange", function(){
+  if (!state.storyViewer) return;
+  if (document.hidden) pauseStoryAdvance(); else resumeStoryAdvance();
 });
 
 loadTheme();
