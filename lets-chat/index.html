@@ -308,6 +308,20 @@ html[data-theme="light"] .react-btn{background:rgba(0,0,0,.04);border-color:rgba
 .story-foot .story-reply{margin-top:10px;background:rgba(255,255,255,.12);color:#fff;border:1px solid rgba(255,255,255,.18);border-radius:999px;padding:10px 20px;font-weight:750}
 html[data-theme="light"] .story-add-ring{background:rgba(0,0,0,.05);border-color:rgba(0,0,0,.28)}
 @media (prefers-reduced-motion:reduce){.story-progress span.current i{animation:none;width:100%}}
+/* ---------- Profile pages 👤 ---------- */
+.author-link{display:flex;align-items:center;gap:11px;text-align:left;padding:0;min-height:0;flex:1;min-width:0}
+.author-link .grow{flex:1;min-width:0}
+.author-link:active{transform:none;opacity:.75}
+.comment-author{flex:0 1 auto;gap:8px}
+.person-cover{height:104px;background:linear-gradient(120deg,#e8364f,#7b2ff7 55%,#2563eb);position:relative;overflow:hidden}
+.person-cover::after{content:"✦";position:absolute;right:22px;top:14px;font-size:44px;color:rgba(255,255,255,.35)}
+.person-head{margin-top:-46px;position:relative;z-index:2;background:none;padding-top:0}
+.person-head .avatar.lg{box-shadow:0 0 0 4px var(--bg),0 0 34px rgba(123,47,247,.45)}
+.person-actions{display:flex;gap:10px;justify-content:center;padding:10px 20px 4px;flex-wrap:wrap}
+.person-actions .follow-btn,.person-actions .msg-small{padding:12px 30px;font-size:15px;border-radius:999px}
+.follows-you{display:inline-block;margin-top:9px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);color:var(--muted);font-size:12px;font-weight:700;border-radius:999px;padding:4px 11px}
+.joined{color:var(--muted);font-size:13px;margin-top:8px}
+html[data-theme="light"] .follows-you{background:rgba(0,0,0,.05);border-color:rgba(0,0,0,.08)}
 </style>
 </head>
 <body>
@@ -532,7 +546,10 @@ var state = {
   storyOpen: false, storyText: "", storyImage: null, storyBusy: false,
   storyHint: "", storyViewer: null, storyNote: "", storyDeleteArm: null,
   storyDeleting: false, storyViewerNote: "", storyDeletedIds: {},
-  shareBanner: "", pendingPostId: null, highlightPostId: null
+  shareBanner: "", pendingPostId: null, highlightPostId: null,
+  viewProfile: null, viewPosts: [], viewLoading: false, viewError: "",
+  viewCounts: { posts: 0, followers: 0, following: 0 },
+  viewFollowing: false, viewFollowsMe: false, viewReturn: null
 };
 var feedChannel = null, msgChannel = null, badgeSeq = 0;
 
@@ -635,7 +652,7 @@ function displayName(p){ return esc((p && (p.display_name || p.username)) || "Ch
 function richText(body){
   return esc(body)
     .replace(/#([A-Za-z_][A-Za-z0-9_]*)/g, '<button class="hashlink" data-action="tag-search" data-q="#$1">#$1</button>')
-    .replace(/@([A-Za-z0-9_]{3,24})/g, '<button class="hashlink" data-action="tag-search" data-q="@$1">@$1</button>');
+    .replace(/@([A-Za-z0-9_]{3,24})/g, '<button class="hashlink" data-action="mention-profile" data-q="$1">@$1</button>');
 }
 /* ---------- Polls 📊 ----------
    A poll is a normal post whose body ends with a hidden marker
@@ -742,7 +759,7 @@ function pollHtml(post){
 async function votePoll(id, opt){
   if (state.pollVoting[id]) return;
   var copies = [];
-  [state.posts, state.savedPosts, state.explorePosts, state.stories].forEach(function(list){
+  [state.posts, state.savedPosts, state.explorePosts, state.stories, state.viewPosts].forEach(function(list){
     var f = list.find(function(x){ return String(x.id) === String(id); });
     if (f && f.poll && copies.indexOf(f) === -1) copies.push(f);
   });
@@ -786,7 +803,7 @@ function reactionSummary(post){
 async function reactToPost(id, rid){
   if (state.reacting[id] || !REACTIONS.some(function(x){ return x.id === rid; })) return;
   var copies = [];
-  [state.posts, state.savedPosts, state.explorePosts, state.stories].forEach(function(list){
+  [state.posts, state.savedPosts, state.explorePosts, state.stories, state.viewPosts].forEach(function(list){
     var f = list.find(function(x){ return String(x.id) === String(id); });
     if (f && copies.indexOf(f) === -1){
       if (!f.reactions) f.reactions = { counts: {}, total: 0, mine: null };
@@ -1221,6 +1238,7 @@ function render(){
   if (state.loading){ app.innerHTML = '<div class="splash">' + logo() + '<p class="sub loading-state">Loading Linkup…</p></div>'; return; }
   if (!state.session){ app.innerHTML = authHtml(); return; }
   if (!state.me){ app.innerHTML = authHtml(); return; }
+  if (state.tab === "person"){ app.innerHTML = '<main class="screen">' + personHtml() + '</main>' + navHtml(); return; }
   if (state.tab === "chats" && state.activeConv){ app.innerHTML = conversationHtml() + navHtml(); scrollMessages(); return; }
   var body = state.tab === "saved" ? savedHtml()
     : state.tab === "explore" ? exploreHtml()
@@ -1354,11 +1372,11 @@ function suggestedHtml(){
   return '<section class="suggested-card" aria-label="Suggested for you">'
     + '<button class="suggested-dismiss" data-action="dismiss-berry" aria-label="Dismiss suggestion">×</button>'
     + '<div class="suggested-label">Suggested for you</div>'
-    + '<div class="suggested-row">'+avatarHtml(b,"lg suggested-avatar")
+    + '<button class="suggested-row author-link" data-action="view-profile" data-id="'+b.id+'" aria-label="View @'+esc(b.username)+' profile">'+avatarHtml(b,"lg suggested-avatar")
     + '<div class="grow"><div class="post-name suggested-name">'+displayName(b)+badge(b,19)+'</div>'
     + '<div class="post-meta">@'+esc(b.username)+'</div>'
     + (b.bio ? '<p class="suggested-bio">'+esc(b.bio)+'</p>' : '')
-    + '</div></div>'
+    + '</div></button>'
     + '<button class="follow-btn suggested-follow'+(state.berryFollowing?" following":"")+'" data-action="follow-berry" '
     + ((state.berryBusy || state.berryFollowing) ? "disabled" : "") + '>'
     + (state.berryFollowing ? "Following ✓" : state.berryBusy ? "Following…" : "Follow") + '</button></section>';
@@ -1367,9 +1385,12 @@ function postHtml(post, rank){
   var a = post.author || {};
   var img = postImageUrl(post);
   var saved = isSaved(post.id);
-  var s = '<article class="post'+(state.highlightPostId === post.id ? ' post-highlight' : '')+'" data-post-anchor="'+post.id+'">' + (rank ? '<span class="top-rank">🔥 #'+rank+' on Linkup</span>' : '') + '<div class="post-head">'+avatarHtml(a)+'<div>'
-    + '<div class="post-name">'+displayName(a)+badge(a)+'</div>'
-    + '<div class="post-meta">@'+esc(a.username||"")+' · '+timeAgo(post.created_at)+'</div></div></div>'
+  var s = '<article class="post'+(state.highlightPostId === post.id ? ' post-highlight' : '')+'" data-post-anchor="'+post.id+'">' + (rank ? '<span class="top-rank">🔥 #'+rank+' on Linkup</span>' : '') + '<div class="post-head">'
+    + (a.id ? '<button class="author-link" data-action="view-profile" data-id="'+a.id+'" aria-label="View @'+esc(a.username||"")+' profile">' : '<span class="author-link">')
+    + avatarHtml(a)+'<span class="grow">'
+    + '<span class="post-name">'+displayName(a)+badge(a)+'</span>'
+    + '<span class="post-meta" style="display:block">@'+esc(a.username||"")+' · '+timeAgo(post.created_at)+'</span></span>'
+    + (a.id ? '</button>' : '</span>') + '</div>'
     + ((cleanBody(post.body) && !(img && post.body === "📷")) ? '<p class="post-body">'+richText(cleanBody(post.body))+'</p>' : '')
     + (img ? '<img class="post-img" src="'+esc(img)+'" alt="Post picture" loading="lazy">' : '')
     + pollHtml(post)
@@ -1382,7 +1403,11 @@ function postHtml(post, rank){
     + '</div>';
   if (state.openComments === post.id){
     s += '<div class="comments">' + (state.comments[post.id] || []).filter(function(c){ return !isMarkerComment(c.body); }).map(function(c){
-      return '<div class="comment">'+avatarHtml(c.author,"sm")+'<p class="grow"><b>'+displayName(c.author)+badge(c.author,14)+'</b>'+esc(c.body)+'</p></div>';
+      return '<div class="comment">'
+        + (c.author && c.author.id
+          ? '<button class="author-link comment-author" data-action="view-profile" data-id="'+c.author.id+'" aria-label="View @'+esc(c.author.username||"")+' profile">'+avatarHtml(c.author,"sm")+'<b>'+displayName(c.author)+badge(c.author,14)+'</b></button>'
+          : avatarHtml(c.author,"sm")+'<b>'+displayName(c.author)+badge(c.author,14)+'</b>')
+        + '<p class="grow">'+esc(c.body)+'</p></div>';
     }).join("")
     + '<div class="comment-form"><input id="comment-input" placeholder="Write a comment…" maxlength="1000">'
     + '<button class="send-btn" data-action="add-comment" data-id="'+post.id+'">Send</button></div></div>';
@@ -1606,7 +1631,7 @@ function exploreHtml(){
     } else {
       h += '<p class="note">No hashtags yet. Post with a #hashtag and it will show up here, counted from real posts.</p>';
     }
-    h += '<p class="note">Tip: tap any #hashtag or @mention in a post to explore it. Search a name to find people to follow or message.</p>';
+    h += '<p class="note">Tip: tap any avatar or name to open that person\'s profile. Tap a #hashtag to explore it, or an @mention to visit their page.</p>';
     return h;
   }
   if (state.exploreLoading) h += '<p class="empty loading-state">Searching…</p>';
@@ -1615,9 +1640,9 @@ function exploreHtml(){
     h += state.explorePeople.map(function(p){
       var following = !!state.peopleFollowing[p.id];
       var isMe = p.id === state.me.id;
-      return '<div class="person-row">'+avatarHtml(p)
-        + '<div class="grow"><div class="chat-name">'+displayName(p)+badge(p)+'</div>'
-        + '<div class="chat-last">@'+esc(p.username)+(p.bio ? ' · '+esc(p.bio) : '')+'</div></div>'
+      return '<div class="person-row"><button class="author-link" data-action="view-profile" data-id="'+p.id+'" aria-label="View @'+esc(p.username)+' profile">'+avatarHtml(p)
+        + '<span class="grow"><span class="chat-name">'+displayName(p)+badge(p)+'</span>'
+        + '<span class="chat-last" style="display:block">@'+esc(p.username)+(p.bio ? ' · '+esc(p.bio) : '')+'</span></span></button>'
         + (isMe ? '<span class="post-meta">You</span>'
           : '<button class="msg-small" data-action="message-person" data-id="'+p.id+'">Message</button>'
             + '<button class="follow-btn'+(following?" following":"")+'" data-action="follow-person" data-id="'+p.id+'">'
@@ -1630,11 +1655,11 @@ function exploreHtml(){
     h += state.explorePosts.map(function(post){
       var a = post.author || {}, img = postImageUrl(post);
       return '<div class="explore-post" role="button" data-action="explore-open-post" data-id="'+post.id+'">'
-        + '<span class="post-head" style="margin-bottom:0">'+avatarHtml(a)
+        + '<button class="post-head author-link" style="margin-bottom:0" data-action="view-profile" data-id="'+(a.id||"")+'" aria-label="View @'+esc(a.username||"")+' profile">'+avatarHtml(a)
         + '<span><span class="post-name">'+displayName(a)+badge(a)+'</span>'
         + '<span class="post-meta" style="display:block">@'+esc(a.username||"")+' · '+timeAgo(post.created_at)
         + ' · ♥ '+post.like_count+' · 💬 '+post.comment_count
-        + (reactionSummary(post) ? ' · '+reactionSummary(post) : '')+'</span></span></span>'
+        + (reactionSummary(post) ? ' · '+reactionSummary(post) : '')+'</span></span></button>'
         + ((cleanBody(post.body) && !(img && post.body === "📷")) ? '<span class="post-body" style="display:block">'+richText(cleanBody(post.body))+(post.poll ? ' <span class="poll-tag">📊 Poll · '+post.poll.total+' votes — tap to vote</span>' : '')+'</span>' : '')
         + (img ? '<img class="explore-thumb" src="'+esc(img)+'" alt="Post picture" loading="lazy">' : '')
         + '<span class="post-actions explore-save"><button class="save-btn'+(isSaved(post.id)?" saved":"")+'" data-action="save-toggle" data-id="'+post.id+'">'+(isSaved(post.id)?"🔖 Saved ✓":"🔖 Save")+'</button></span>'
@@ -1858,7 +1883,7 @@ async function changeAvatar(file){
 }
 async function toggleLike(id){
   var copies = [];
-  [state.posts, state.savedPosts, state.explorePosts, state.stories].forEach(function(list){
+  [state.posts, state.savedPosts, state.explorePosts, state.stories, state.viewPosts].forEach(function(list){
     var found = list.find(function(p){ return String(p.id) === String(id); });
     if (found && copies.indexOf(found) === -1) copies.push(found);
   });
@@ -1887,10 +1912,16 @@ async function addComment(id){
   if (res.error){
     state.comments[id] = (state.comments[id] || []).concat([
       { id: "local-" + Date.now(), body: body, author: state.me, created_at: new Date().toISOString() }]);
-    var post = state.posts.find(function(x){ return x.id === id; });
-    if (post) post.comment_count++;
+    [state.posts, state.viewPosts, state.savedPosts].forEach(function(list){
+      var post = list.find(function(x){ return x.id === id; });
+      if (post) post.comment_count++;
+    });
     render(); return;
   }
+  [state.posts, state.viewPosts, state.savedPosts].forEach(function(list){
+    var post = list.find(function(x){ return x.id === id; });
+    if (post) post.comment_count++;
+  });
   state.openComments = null;
   await showComments(id); loadFeed();
   if (state.tab === "saved") loadSavedPosts();
@@ -1920,7 +1951,7 @@ function shareFeedback(id, label){
 async function sharePost(id){
   if (String(id).indexOf("local-") === 0){ shareFeedback(id, "Post it first 🙏"); return; }
   var post = null;
-  [state.posts, state.savedPosts, state.explorePosts].forEach(function(list){
+  [state.posts, state.savedPosts, state.explorePosts, state.viewPosts].forEach(function(list){
     if (!post) post = list.find(function(x){ return String(x.id) === String(id); }) || null;
   });
   var url = postShareUrl(id);
@@ -1985,6 +2016,140 @@ async function maybeOpenSharedPost(){
   }, 6000);
 }
 
+/* ---------- Profile pages 👤 ----------
+   Tap any avatar or name (Feed, comments, People, Explore, the
+   @bherry card, a chat header, or an @mention) to open that
+   person's page: cover, bio, real post/follower/following counts,
+   Follow + Message, and their posts with like/react/comment/
+   share/save all working. No schema change. */
+var viewSeq = 0;
+function cachedProfile(id){
+  if (state.me && state.me.id === id) return state.me;
+  if (state.berry && state.berry.id === id) return state.berry;
+  var lists = [state.people, state.explorePeople];
+  for (var i = 0; i < lists.length; i++){
+    var f = lists[i].find(function(x){ return x.id === id; });
+    if (f) return f;
+  }
+  var post = state.posts.concat(state.viewPosts).find(function(x){ return x.author && x.author.id === id; });
+  if (post) return post.author;
+  var conv = state.conversations.find(function(c){ return c.other && c.other.id === id; });
+  if (conv) return conv.other;
+  var notif = state.notifications.find(function(e){ return e.actor && e.actor.id === id; });
+  return notif ? notif.actor : null;
+}
+function joinedLabel(p){
+  if (!p || !p.created_at) return "";
+  var d = new Date(p.created_at);
+  if (isNaN(d)) return "";
+  return "Joined " + d.toLocaleDateString([], { month: "long", year: "numeric" });
+}
+function personHtml(){
+  var p = state.viewProfile || {};
+  var isMe = p.id === state.me.id;
+  var h = '<div class="topbar"><button class="back-btn" data-action="back-profile">‹ Back</button>'
+    + '<h1>@'+esc(p.username || "profile")+'</h1><span style="width:52px"></span></div>'
+    + '<div class="person-cover" aria-hidden="true"></div>'
+    + '<div class="profile-head person-head">'+avatarHtml(p,"lg")
+    + '<h2>'+displayName(p)+badge(p,22)+'</h2>'
+    + '<div class="handle">@'+esc(p.username || "")+'</div>'
+    + (p.bio ? '<p class="bio">'+esc(p.bio)+'</p>' : '')
+    + (joinedLabel(p) ? '<p class="joined">📅 '+esc(joinedLabel(p))+'</p>' : '')
+    + (state.viewFollowsMe && !isMe ? '<span class="follows-you">Follows you</span>' : '')
+    + '<div class="stats"><div><b>'+state.viewCounts.posts+'</b><span>Posts</span></div>'
+    + '<div><b>'+state.viewCounts.followers+'</b><span>Followers</span></div>'
+    + '<div><b>'+state.viewCounts.following+'</b><span>Following</span></div></div></div>';
+  if (!isMe && p.id)
+    h += '<div class="person-actions">'
+      + '<button class="follow-btn'+(state.viewFollowing ? " following" : "")+'" data-action="follow-person" data-id="'+p.id+'">'
+      + (state.viewFollowing ? "Following ✓" : "Follow")+'</button>'
+      + '<button class="msg-small" data-action="message-person" data-id="'+p.id+'">💬 Message</button></div>';
+  if (state.viewError) h += '<p class="note" style="text-align:center">'+esc(state.viewError)+'</p>';
+  h += '<div class="explore-title">Posts</div>';
+  if (state.viewLoading && !state.viewPosts.length) h += '<p class="empty loading-state">Loading posts…</p>';
+  else if (!state.viewPosts.length && !state.viewError)
+    h += '<p class="empty">No posts yet.<br>When @'+esc(p.username || "they")+' posts, it will show up here.</p>';
+  h += state.viewPosts.map(function(post){ return postHtml(post); }).join("");
+  return h;
+}
+async function loadViewProfile(id){
+  var seq = ++viewSeq;
+  state.viewLoading = true; state.viewError = "";
+  var jobs = await Promise.all([
+    sb.from("profiles").select("*").eq("id", id).maybeSingle(),
+    sb.from("posts").select("*, author:profiles!posts_author_id_fkey(*)")
+      .eq("author_id", id).order("created_at", { ascending: false }).limit(50),
+    sb.from("posts").select("body").eq("author_id", id).limit(1000),
+    sb.from("follows").select("follower_id", { count: "exact", head: true }).eq("following_id", id),
+    sb.from("follows").select("following_id", { count: "exact", head: true }).eq("follower_id", id),
+    sb.from("follows").select("following_id").eq("follower_id", state.me.id).eq("following_id", id),
+    sb.from("follows").select("follower_id").eq("follower_id", id).eq("following_id", state.me.id)
+  ]);
+  if (seq !== viewSeq || state.tab !== "person") return;
+  if (!jobs[0].data){
+    state.viewLoading = false;
+    state.viewError = "That profile could not be found — it may have been removed.";
+    render(); return;
+  }
+  state.viewProfile = jobs[0].data;
+  var rows = (jobs[1].data || []).filter(function(r){ return !isStoryPost(r); });
+  var ids = rows.map(function(r){ return r.id; });
+  var likes = [], commentRows = [];
+  if (ids.length){
+    var both = await Promise.all([
+      sb.from("post_likes").select("post_id,user_id").in("post_id", ids),
+      sb.from("post_comments").select("post_id,author_id,body,created_at").in("post_id", ids)
+    ]);
+    likes = both[0].data || []; commentRows = both[1].data || [];
+  }
+  if (seq !== viewSeq || state.tab !== "person") return;
+  state.viewPosts = enrichPosts(rows, likes, commentRows);
+  state.viewCounts = {
+    posts: (jobs[2].data || []).filter(function(r){ return !isStoryPost(r); }).length,
+    followers: jobs[3].count || 0,
+    following: jobs[4].count || 0
+  };
+  state.viewFollowing = !!(jobs[5].data && jobs[5].data.length);
+  state.peopleFollowing[id] = state.viewFollowing;
+  state.viewFollowsMe = !!(jobs[6].data && jobs[6].data.length);
+  if (jobs[1].error) state.viewError = "Posts could not load — check your connection and tap Back, then open this profile again.";
+  state.viewLoading = false;
+  render();
+}
+function openProfile(id){
+  if (!id || !state.me) return;
+  if (id === state.me.id){ switchTab("profile"); return; }
+  if (state.tab === "person" && state.viewProfile && state.viewProfile.id === id) return;
+  if (state.tab !== "person")
+    state.viewReturn = { tab: state.tab, conv: state.activeConv };
+  clearStoryTimer(); state.storyViewer = null; state.storyDeleteArm = null;
+  state.viewProfile = cachedProfile(id) || { id: id };
+  state.viewPosts = []; state.viewCounts = { posts: 0, followers: 0, following: 0 };
+  state.viewFollowing = !!state.peopleFollowing[id]; state.viewFollowsMe = false;
+  state.viewError = ""; state.tab = "person";
+  render();
+  loadViewProfile(id);
+}
+async function openProfileByUsername(username){
+  /* ilike is a substring match in this client, so pick the exact
+     username (case-insensitive) from the results — @ada must not
+     open @adam. No exact match: fall back to Explore search. */
+  var res = await sb.from("profiles").select("*").ilike("username", username).limit(20);
+  var exact = (res.data || []).find(function(p){
+    return String(p.username || "").toLowerCase() === String(username).toLowerCase();
+  });
+  if (exact) openProfile(exact.id);
+  else openExplore("@" + username);
+}
+function closeProfile(){
+  var ret = state.viewReturn || { tab: "feed", conv: null };
+  state.viewProfile = null; state.viewPosts = []; state.viewReturn = null;
+  if (ret.tab === "chats" && ret.conv){
+    state.tab = "chats"; state.activeConv = ret.conv; render(); return;
+  }
+  switchTab(ret.tab && ret.tab !== "person" ? ret.tab : "feed");
+}
+
 /* ---------- People / follows ---------- */
 function peopleHtml(){
   var h = '<div class="topbar"><h1>People</h1></div>'
@@ -1994,9 +2159,9 @@ function peopleHtml(){
   else if (!state.people.length) h += '<p class="empty">Nobody here yet.<br>Invite friends to create an account, then they will show up here.</p>';
   h += state.people.map(function(p){
     var following = !!state.peopleFollowing[p.id];
-    return '<div class="person-row">'+avatarHtml(p)
-      + '<div class="grow"><div class="chat-name">'+displayName(p)+badge(p) + '</div>'
-      + '<div class="chat-last">@'+esc(p.username)+(p.bio ? ' · '+esc(p.bio) : '')+'</div></div>'
+    return '<div class="person-row"><button class="author-link" data-action="view-profile" data-id="'+p.id+'" aria-label="View @'+esc(p.username)+' profile">'+avatarHtml(p)
+      + '<span class="grow"><span class="chat-name">'+displayName(p)+badge(p) + '</span>'
+      + '<span class="chat-last" style="display:block">@'+esc(p.username)+(p.bio ? ' · '+esc(p.bio) : '')+'</span></span></button>'
       + '<button class="msg-small" data-action="message-person" data-id="'+p.id+'">Message</button>'
       + '<button class="follow-btn'+(following?" following":"")+'" data-action="follow-person" data-id="'+p.id+'">'
       + (following ? "Following" : "Follow") + '</button></div>';
@@ -2033,6 +2198,11 @@ async function toggleFollowPerson(id){
   var following = !!state.peopleFollowing[id];
   state.peopleFollowing[id] = !following;
   if (following) delete state.followingIds[id]; else state.followingIds[id] = true;
+  if (state.viewProfile && state.viewProfile.id === id){
+    state.viewFollowing = !following;
+    state.viewCounts.followers = Math.max(0, state.viewCounts.followers + (following ? -1 : 1));
+  }
+  if (state.berry && state.berry.id === id) state.berryFollowing = !following;
   render();
   if (following) await sb.from("follows").delete().eq("follower_id", state.me.id).eq("following_id", id);
   else await sb.from("follows").insert({ follower_id: state.me.id, following_id: id });
@@ -2115,9 +2285,13 @@ function conversationHtml(){
   var c = state.activeConv;
   var h = '<div class="conv-wrap"><div class="conv-head">'
     + '<button class="back" data-action="back-chats" aria-label="Back">‹</button>'
-    + avatarHtml(c.other)+'<div>'
-    + '<div class="chat-name">'+displayName(c.other)+badge(c.other)+'</div>'
-    + '<div class="post-meta">@'+esc((c.other && c.other.username) || "")+'</div></div></div>'
+    + (c.other && c.other.id
+      ? '<button class="author-link" data-action="view-profile" data-id="'+c.other.id+'" aria-label="View @'+esc(c.other.username||"")+' profile">'+avatarHtml(c.other)
+        + '<span class="grow"><span class="chat-name">'+displayName(c.other)+badge(c.other)+'</span>'
+        + '<span class="post-meta" style="display:block">@'+esc(c.other.username||"")+' · tap for profile</span></span></button>'
+      : avatarHtml(c.other)+'<div><div class="chat-name">'+displayName(c.other)+badge(c.other)+'</div>'
+        + '<div class="post-meta">@'+esc((c.other && c.other.username) || "")+'</div></div>')
+    + '</div>'
     + '<div class="messages" id="messages">';
   if (!state.messages.length) h += '<p class="empty">No messages yet. Say hello 👋</p>';
   h += state.messages.map(function(m){
@@ -2303,7 +2477,7 @@ app.addEventListener("click", function(e){
   else if (action === "back-feed") switchTab("feed");
   else if (action === "notif-open"){
     var kind = btn.getAttribute("data-kind");
-    if (kind === "follow") switchTab("people");
+    if (kind === "follow") openProfile(id);
     else if (kind === "story"){
       switchTab("feed");
       loadStories().then(function(){
@@ -2373,6 +2547,9 @@ app.addEventListener("click", function(e){
       render();
     });
   }
+  else if (action === "view-profile") openProfile(id);
+  else if (action === "back-profile") closeProfile();
+  else if (action === "mention-profile") openProfileByUsername(btn.getAttribute("data-q") || "");
   else if (action === "follow-person") toggleFollowPerson(id);
   else if (action === "message-person" || action === "open-with") openWith(id);
   else if (action === "open-conv"){
@@ -2452,6 +2629,7 @@ app.addEventListener("change", async function(e){
   if (e.target.id === "avatar-input" && e.target.files && e.target.files[0]) changeAvatar(e.target.files[0]);
 });
 app.addEventListener("keydown", function(e){
+  if (e.key === "Escape" && state.tab === "person" && !state.storyViewer){ closeProfile(); return; }
   if (e.key === "Escape" && state.storyViewer){ closeStoryViewer(); return; }
   if (e.key === "Escape" && state.storyOpen && !state.storyBusy){
     state.storyText = val("story-text") || state.storyText;
