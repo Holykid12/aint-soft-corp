@@ -220,6 +220,19 @@ html[data-theme="light"] .conv-head{background:rgba(255,255,255,.88);border-bott
 .theme-light{background:linear-gradient(145deg,#ffd7e0,#e6dcff 55%,#ffffff);color:#16161f}
 .theme-ocean{background:linear-gradient(145deg,#0c4a6e,#03141f 65%)}
 .theme-sunset{background:linear-gradient(145deg,#9a3412,#1a0b12 65%)}
+.poll{margin-top:13px;display:flex;flex-direction:column;gap:9px}
+.poll-tag{font-size:11.5px;font-weight:850;letter-spacing:.12em;text-transform:uppercase;color:#ff8fa3}
+.poll-opt{position:relative;overflow:hidden;text-align:left;width:100%;padding:13px 15px;border-radius:15px;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.1);font-weight:700;font-size:15px}
+.poll-opt .fill{position:absolute;inset:0;background:linear-gradient(90deg,rgba(232,54,79,.38),rgba(123,47,247,.38));transform-origin:left}
+.poll-opt .row{position:relative;display:flex;justify-content:space-between;gap:10px}
+.poll-opt.mine{border-color:var(--red);box-shadow:0 0 0 1px var(--red)}
+.poll-meta{color:var(--muted);font-size:12.5px}
+.poll-editor{margin-top:12px;display:flex;flex-direction:column;gap:9px}
+.poll-editor input{width:100%;background:rgba(23,23,31,.9);border:1px solid var(--line);border-radius:13px;padding:12px 14px;outline:none;font-size:15px}
+.poll-editor input:focus{border-color:var(--purple);box-shadow:0 0 0 3px rgba(123,47,247,.2)}
+.poll-tools{display:flex;gap:8px;flex-wrap:wrap}
+html[data-theme="light"] .poll-opt{background:rgba(0,0,0,.04);border-color:rgba(0,0,0,.09)}
+html[data-theme="light"] .poll-editor input{background:rgba(255,255,255,.92)}
 .appearance-title{font-size:13px;font-weight:850;letter-spacing:.12em;text-transform:uppercase;color:#ff8fa3;padding:18px 18px 8px}
 </style>
 </head>
@@ -438,7 +451,8 @@ var state = {
   exploreError: "", exploreSearched: false, trendingTags: [],
   savedIds: [], savedPosts: [], savedLoading: false, savedError: "",
   feedMode: "foryou", followingIds: {}, followingLoaded: false,
-  theme: "midnight", themeNote: ""
+  theme: "midnight", themeNote: "",
+  pollOpen: false, pollOptions: ["", ""], pollVoting: {}
 };
 var feedChannel = null, msgChannel = null, badgeSeq = 0;
 
@@ -542,6 +556,98 @@ function richText(body){
   return esc(body)
     .replace(/#([A-Za-z_][A-Za-z0-9_]*)/g, '<button class="hashlink" data-action="tag-search" data-q="#$1">#$1</button>')
     .replace(/@([A-Za-z0-9_]{3,24})/g, '<button class="hashlink" data-action="tag-search" data-q="@$1">@$1</button>');
+}
+/* ---------- Polls 📊 ----------
+   A poll is a normal post whose body ends with a hidden marker
+   [[LINKUP_POLL:opt1|opt2]] (options URI-encoded); a vote is a
+   comment [[LINKUP_VOTE:n]]. No schema change, votes are real
+   cross-user rows, latest vote per person wins, and vote rows are
+   filtered out of comments/comment counts everywhere. */
+function parsePoll(body){
+  var m = String(body || "").match(/\n?\[\[LINKUP_POLL:([^\]]+)\]\]\s*$/);
+  if (!m) return null;
+  var opts;
+  try { opts = m[1].split("|").map(function(x){ return decodeURIComponent(x).trim(); }); }
+  catch(e){ return null; }
+  if (opts.length < 2 || opts.length > 4) return null;
+  if (opts.some(function(x){ return !x || x.length > 60; })) return null;
+  return { question: String(body).slice(0, m.index).trim(), options: opts };
+}
+function cleanBody(body){ var poll = parsePoll(body); return poll ? poll.question : String(body || ""); }
+function voteIndex(body){
+  var m = String(body || "").match(/^\[\[LINKUP_VOTE:([0-3])\]\]$/);
+  return m ? Number(m[1]) : -1;
+}
+function enrichPosts(rows, likes, commentRows){
+  return rows.map(function(r){
+    var poll = parsePoll(r.body), counts = null, myVote = null, total = 0;
+    var realComments = 0;
+    if (poll){
+      counts = poll.options.map(function(){ return 0; });
+      var latest = {};
+      commentRows.filter(function(x){ return x.post_id === r.id && voteIndex(x.body) > -1; })
+        .sort(function(a,b){ return new Date(a.created_at) - new Date(b.created_at); })
+        .forEach(function(x){ latest[x.author_id] = voteIndex(x.body); });
+      Object.keys(latest).forEach(function(uid){
+        var v = latest[uid];
+        if (v < counts.length){ counts[v]++; total++; if (uid === state.me.id) myVote = v; }
+      });
+    }
+    commentRows.forEach(function(x){
+      if (x.post_id === r.id && voteIndex(x.body) === -1) realComments++;
+    });
+    return Object.assign({}, r, {
+      like_count: likes.filter(function(x){ return x.post_id === r.id; }).length,
+      comment_count: realComments,
+      liked_by_me: likes.some(function(x){ return x.post_id === r.id && x.user_id === state.me.id; }),
+      poll: poll ? { options: poll.options, counts: counts, total: total, myVote: myVote } : null
+    });
+  });
+}
+function pollHtml(post){
+  if (!post.poll) return "";
+  var poll = post.poll, show = poll.myVote !== null;
+  var best = Math.max.apply(null, poll.counts.concat([0]));
+  var h = '<div class="poll"><span class="poll-tag">📊 Poll</span>';
+  h += poll.options.map(function(opt, i){
+    var pct = poll.total ? Math.round(poll.counts[i] * 100 / poll.total) : 0;
+    var mine = poll.myVote === i;
+    return '<button class="poll-opt'+(mine ? " mine" : "")+'" data-action="poll-vote" data-id="'+post.id+'" data-opt="'+i+'" aria-pressed="'+mine+'">'
+      + (show ? '<span class="fill" style="width:'+pct+'%"></span>' : '')
+      + '<span class="row"><span>'+esc(opt)+(mine ? " ✓" : "")+(show && poll.total && poll.counts[i] === best ? " 👑" : "")+'</span>'
+      + (show ? '<span>'+pct+'% · '+poll.counts[i]+'</span>' : '') + '</span></button>';
+  }).join("");
+  h += '<span class="poll-meta">'+poll.total+(poll.total === 1 ? " vote" : " votes")
+    + (show ? " · tap another option to change your vote, tap yours again to remove it" : " · tap an option to vote")
+    + '</span></div>';
+  return h;
+}
+async function votePoll(id, opt){
+  if (state.pollVoting[id]) return;
+  var copies = [];
+  [state.posts, state.savedPosts, state.explorePosts].forEach(function(list){
+    var f = list.find(function(x){ return String(x.id) === String(id); });
+    if (f && f.poll && copies.indexOf(f) === -1) copies.push(f);
+  });
+  if (!copies.length) return;
+  var prev = copies[0].poll.myVote;
+  var next = (prev === opt) ? null : opt;
+  copies.forEach(function(post){
+    if (prev !== null){ post.poll.counts[prev]--; post.poll.total--; }
+    if (next !== null){ post.poll.counts[next]++; post.poll.total++; }
+    post.poll.myVote = next;
+  });
+  state.pollVoting[id] = true; render();
+  var old = await sb.from("post_comments").select("id,body").eq("post_id", id).eq("author_id", state.me.id);
+  var mine = (old.data || []).filter(function(x){ return voteIndex(x.body) > -1; });
+  for (var i = 0; i < mine.length; i++)
+    await sb.from("post_comments").delete().eq("id", mine[i].id);
+  var res = { error: null };
+  if (next !== null)
+    res = await sb.from("post_comments").insert({ post_id: id, author_id: state.me.id, body: "[[LINKUP_VOTE:" + next + "]]" });
+  delete state.pollVoting[id];
+  if (res.error){ loadFeed(); if (state.tab === "saved") loadSavedPosts(); }
+  else render();
 }
 function timeAgo(iso){ var s = Math.floor((Date.now() - new Date(iso).getTime())/1000);
   if (s < 60) return "now"; if (s < 3600) return Math.floor(s/60) + "m";
@@ -729,15 +835,16 @@ function postHtml(post, rank){
   var s = '<article class="post">' + (rank ? '<span class="top-rank">🔥 #'+rank+' on Linkup</span>' : '') + '<div class="post-head">'+avatarHtml(a)+'<div>'
     + '<div class="post-name">'+displayName(a)+badge(a)+'</div>'
     + '<div class="post-meta">@'+esc(a.username||"")+' · '+timeAgo(post.created_at)+'</div></div></div>'
-    + ((post.body && !(img && post.body === "📷")) ? '<p class="post-body">'+richText(post.body)+'</p>' : '')
+    + ((cleanBody(post.body) && !(img && post.body === "📷")) ? '<p class="post-body">'+richText(cleanBody(post.body))+'</p>' : '')
     + (img ? '<img class="post-img" src="'+esc(img)+'" alt="Post picture" loading="lazy">' : '')
+    + pollHtml(post)
     + '<div class="post-actions">'
     + '<button class="'+(post.liked_by_me?"liked":"")+'" data-action="like" data-id="'+post.id+'">'+(post.liked_by_me?"♥":"♡")+' '+post.like_count+'</button>'
     + '<button data-action="comments" data-id="'+post.id+'">💬 '+post.comment_count+'</button>'
     + '<button class="save-btn'+(saved?" saved":"")+'" data-action="save-toggle" data-id="'+post.id+'" aria-label="'+(saved?"Remove from saved posts":"Save this post")+'">'+(saved?"🔖 Saved ✓":"🔖 Save")+'</button>'
     + '</div>';
   if (state.openComments === post.id){
-    s += '<div class="comments">' + (state.comments[post.id] || []).map(function(c){
+    s += '<div class="comments">' + (state.comments[post.id] || []).filter(function(c){ return voteIndex(c.body) === -1; }).map(function(c){
       return '<div class="comment">'+avatarHtml(c.author,"sm")+'<p class="grow"><b>'+displayName(c.author)+badge(c.author,14)+'</b>'+esc(c.body)+'</p></div>';
     }).join("")
     + '<div class="comment-form"><input id="comment-input" placeholder="Write a comment…" maxlength="1000">'
@@ -797,8 +904,16 @@ function feedHtml(){
     + '<div class="composer"><textarea id="composer" placeholder="What\'s happening, '+displayName(state.me)+'?" maxlength="2000">'+esc(state.composerText)+'</textarea>'
     + (state.composerImage ? '<div class="composer-preview"><img src="'+esc(state.composerImage)+'" alt="Picture to post">'
         + '<button class="preview-remove" data-action="remove-post-image" aria-label="Remove picture">×</button></div>' : '')
+    + (state.pollOpen ? '<div class="poll-editor"><span class="poll-tag">📊 Poll — your post text is the question</span>'
+        + state.pollOptions.map(function(opt, i){
+            return '<input id="poll-opt-'+i+'" placeholder="Option '+(i+1)+(i < 2 ? "" : " (optional)")+'" maxlength="60" value="'+esc(opt)+'">';
+          }).join("")
+        + '<div class="poll-tools">'
+        + (state.pollOptions.length < 4 ? '<button class="attach-btn" data-action="poll-add-option">＋ Add option</button>' : '')
+        + '<button class="attach-btn" data-action="poll-toggle">✕ Remove poll</button></div></div>' : '')
     + (state.composerHint ? '<p class="composer-hint" id="composer-hint">'+esc(state.composerHint)+'</p>' : '')
-    + '<div class="composer-row"><label class="attach-btn" for="post-image-input">📷 Picture</label>'
+    + '<div class="composer-row"><span class="poll-tools"><label class="attach-btn" for="post-image-input">📷 Picture</label>'
+    + '<button class="attach-btn" data-action="poll-toggle" aria-pressed="'+state.pollOpen+'">📊 Poll</button></span>'
     + '<span class="post-meta" id="composer-count">'+state.composerText.length+'/2000</span>'
     + '<button class="post-btn" id="post-btn" data-action="create-post" '+(state.composerBusy ? "disabled" : "")+'>'+(state.composerBusy ? "Posting…" : "Post")+'</button></div>'
     + '<input type="file" id="post-image-input" accept="image/*" class="file-input"></div>';
@@ -823,18 +938,12 @@ async function loadFeed(){
   if (ids.length){
     var both = await Promise.all([
       sb.from("post_likes").select("post_id,user_id").in("post_id", ids),
-      sb.from("post_comments").select("post_id").in("post_id", ids)
+      sb.from("post_comments").select("post_id,author_id,body,created_at").in("post_id", ids)
     ]);
     likes = both[0].data || []; commentRows = both[1].data || [];
   }
   var prevLocal = state.posts.filter(function(x){ return String(x.id).indexOf("local-") === 0; });
-  state.posts = rows.map(function(r){
-    return Object.assign({}, r, {
-      like_count: likes.filter(function(x){ return x.post_id === r.id; }).length,
-      comment_count: commentRows.filter(function(x){ return x.post_id === r.id; }).length,
-      liked_by_me: likes.some(function(x){ return x.post_id === r.id && x.user_id === state.me.id; })
-    });
-  });
+  state.posts = enrichPosts(rows, likes, commentRows);
   /* Keep device-local test posts across refreshes. */
   state.posts = prevLocal.concat(state.posts);
   state.feedLoading = false;
@@ -863,7 +972,7 @@ async function loadNotifications(){
   var mine = await sb.from("posts").select("id,body").eq("author_id", state.me.id)
     .order("created_at", { ascending: false }).limit(50);
   if (mine.error){ state.notifLoading = false; state.notifError = "Could not load notifications — check your connection and try again."; if (state.tab === "alerts") render(); return false; }
-  var myPosts = {}; (mine.data || []).forEach(function(r){ myPosts[r.id] = r.body; });
+  var myPosts = {}; (mine.data || []).forEach(function(r){ myPosts[r.id] = cleanBody(r.body); });
   var ids = Object.keys(myPosts);
   var jobs = [sb.from("follows").select("follower_id,created_at").eq("following_id", state.me.id)
     .order("created_at", { ascending: false }).limit(30)];
@@ -891,8 +1000,11 @@ async function loadNotifications(){
   var events = [];
   likes.forEach(function(r){ if (actors[r.user_id]) events.push({ kind: "like", icon: "♥", actor: actors[r.user_id],
     at: r.created_at, postId: r.post_id, text: "liked your post", snippet: snippet(myPosts[r.post_id]) }); });
-  comments.forEach(function(r){ if (actors[r.author_id]) events.push({ kind: "comment", icon: "💬", actor: actors[r.author_id],
-    at: r.created_at, postId: r.post_id, text: "commented on your post", snippet: snippet(r.body) }); });
+  comments.forEach(function(r){ if (!actors[r.author_id]) return;
+    if (voteIndex(r.body) > -1) events.push({ kind: "comment", icon: "📊", actor: actors[r.author_id],
+      at: r.created_at, postId: r.post_id, text: "voted on your poll", snippet: snippet(myPosts[r.post_id]) });
+    else events.push({ kind: "comment", icon: "💬", actor: actors[r.author_id],
+      at: r.created_at, postId: r.post_id, text: "commented on your post", snippet: snippet(r.body) }); });
   follows.forEach(function(r){ if (actors[r.follower_id]) events.push({ kind: "follow", icon: "👥", actor: actors[r.follower_id],
     at: r.created_at, postId: null, text: "started following you", snippet: "" }); });
   events.sort(function(a, b){ return new Date(b.at) - new Date(a.at); });
@@ -977,7 +1089,7 @@ function exploreHtml(){
         + '<span><span class="post-name">'+displayName(a)+badge(a)+'</span>'
         + '<span class="post-meta" style="display:block">@'+esc(a.username||"")+' · '+timeAgo(post.created_at)
         + ' · ♥ '+post.like_count+' · 💬 '+post.comment_count+'</span></span></span>'
-        + ((post.body && !(img && post.body === "📷")) ? '<span class="post-body" style="display:block">'+richText(post.body)+'</span>' : '')
+        + ((cleanBody(post.body) && !(img && post.body === "📷")) ? '<span class="post-body" style="display:block">'+richText(cleanBody(post.body))+(post.poll ? ' <span class="poll-tag">📊 Poll · '+post.poll.total+' votes — tap to vote</span>' : '')+'</span>' : '')
         + (img ? '<img class="explore-thumb" src="'+esc(img)+'" alt="Post picture" loading="lazy">' : '')
         + '<span class="post-actions explore-save"><button class="save-btn'+(isSaved(post.id)?" saved":"")+'" data-action="save-toggle" data-id="'+post.id+'">'+(isSaved(post.id)?"🔖 Saved ✓":"🔖 Save")+'</button></span>'
         + '</div>';
@@ -993,7 +1105,7 @@ async function loadTrending(){
   if (res.error) return;
   var counts = {};
   (res.data || []).forEach(function(r){
-    var tags = String(r.body || "").match(/#[A-Za-z_][A-Za-z0-9_]*/g) || [];
+    var tags = cleanBody(r.body).match(/#[A-Za-z_][A-Za-z0-9_]*/g) || [];
     var seen = {};
     tags.forEach(function(t){ var k = t.slice(1).toLowerCase(); if (!seen[k]){ seen[k] = 1; counts[k] = (counts[k] || 0) + 1; } });
   });
@@ -1036,18 +1148,12 @@ async function runExplore(q){
   if (ids.length){
     var both = await Promise.all([
       sb.from("post_likes").select("post_id,user_id").in("post_id", ids),
-      sb.from("post_comments").select("post_id").in("post_id", ids)
+      sb.from("post_comments").select("post_id,author_id,body,created_at").in("post_id", ids)
     ]);
     likes = both[0].data || []; commentRows = both[1].data || [];
   }
   if (seq !== exploreSeq) return;
-  state.explorePosts = rows.map(function(r){
-    return Object.assign({}, r, {
-      like_count: likes.filter(function(x){ return x.post_id === r.id; }).length,
-      comment_count: commentRows.filter(function(x){ return x.post_id === r.id; }).length,
-      liked_by_me: likes.some(function(x){ return x.post_id === r.id && x.user_id === state.me.id; })
-    });
-  });
+  state.explorePosts = enrichPosts(rows, likes, commentRows);
   state.explorePeople = (!isTag && res[2] && res[2].data) ? res[2].data : [];
   state.explorePeople.sort(function(a, b){ return Number(isBerry(b)) - Number(isBerry(a)); });
   (res[1].data || []).forEach(function(f){ state.peopleFollowing[f.following_id] = true; });
@@ -1123,17 +1229,11 @@ async function loadSavedPosts(){
     if (ids.length){
       var both = await Promise.all([
         sb.from("post_likes").select("post_id,user_id").in("post_id", ids),
-        sb.from("post_comments").select("post_id").in("post_id", ids)
+        sb.from("post_comments").select("post_id,author_id,body,created_at").in("post_id", ids)
       ]);
       likes = both[0].data || []; commentRows = both[1].data || [];
     }
-    rows.forEach(function(r){
-      byId[String(r.id)] = Object.assign({}, r, {
-        like_count: likes.filter(function(x){ return x.post_id === r.id; }).length,
-        comment_count: commentRows.filter(function(x){ return x.post_id === r.id; }).length,
-        liked_by_me: likes.some(function(x){ return x.post_id === r.id && x.user_id === state.me.id; })
-      });
-    });
+    enrichPosts(rows, likes, commentRows).forEach(function(r){ byId[String(r.id)] = r; });
   }
   state.savedPosts = state.savedIds.map(function(id){ return byId[id]; })
     .filter(function(x){ return !!x; });
@@ -1146,6 +1246,23 @@ function openSaved(){
 async function createPost(){
   var body = (val("composer") || state.composerText || "").trim(), image = state.composerImage;
   if (state.composerBusy) return;
+  if (state.pollOpen){
+    var opts = state.pollOptions.map(function(x){ return String(x || "").trim(); }).filter(Boolean);
+    var seenOpt = {}, dup = false;
+    opts.forEach(function(x){ var k = x.toLowerCase(); if (seenOpt[k]) dup = true; seenOpt[k] = 1; });
+    if (!body || opts.length < 2 || dup){
+      state.composerText = body;
+      state.composerHint = !body ? "Write your poll question above, add at least 2 options, then tap Post."
+        : dup ? "Poll options must be different from each other."
+        : "Add at least 2 poll options, then tap Post.";
+      render(); return;
+    }
+    body = body + "\n[[LINKUP_POLL:" + opts.map(encodeURIComponent).join("|") + "]]";
+    if (body.length > 2000){
+      state.composerHint = "That poll is too long — shorten the question or options, then tap Post.";
+      render(); return;
+    }
+  }
   if (!body && !image){
     state.composerHint = "Write something first, or tap 📷 Picture to add a picture — then tap Post.";
     render();
@@ -1172,6 +1289,7 @@ async function createPost(){
     render(); return;
   }
   state.composerText = ""; state.composerImage = null; state.feedError = "";
+  state.pollOpen = false; state.pollOptions = ["", ""];
   await loadFeed(); render();
 }
 async function changeAvatar(file){
@@ -1546,6 +1664,18 @@ app.addEventListener("click", function(e){
     if (kind === "follow") switchTab("people");
     else { state.openComments = null; switchTab("feed"); showComments(id); }
   }
+  else if (action === "poll-toggle"){
+    state.composerText = val("composer") || state.composerText;
+    state.pollOpen = !state.pollOpen; render();
+    var cq = document.getElementById(state.pollOpen ? "poll-opt-0" : "composer"); if (cq) cq.focus();
+  }
+  else if (action === "poll-add-option"){
+    state.composerText = val("composer") || state.composerText;
+    if (state.pollOptions.length < 4) state.pollOptions.push("");
+    render();
+    var no = document.getElementById("poll-opt-" + (state.pollOptions.length - 1)); if (no) no.focus();
+  }
+  else if (action === "poll-vote") votePoll(id, Number(btn.getAttribute("data-opt")));
   else if (action === "like") toggleLike(id);
   else if (action === "comments") showComments(id);
   else if (action === "add-comment") addComment(id);
@@ -1584,6 +1714,8 @@ app.addEventListener("input", function(e){
     if (c) c.textContent = e.target.value.length + "/2000";
     if (state.composerHint){ state.composerHint = ""; var h = document.getElementById("composer-hint"); if (h) h.remove(); }
   }
+  if (/^poll-opt-\d$/.test(e.target.id))
+    state.pollOptions[Number(e.target.id.slice(-1))] = e.target.value;
   if (e.target.id === "people-search"){ state.peopleSearch = e.target.value; loadPeople(e.target.value); }
   if (e.target.id === "explore-search"){
     state.exploreQuery = e.target.value;
