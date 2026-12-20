@@ -439,6 +439,41 @@ html[data-theme="light"] .post-actions .own-btn{border-color:rgba(0,0,0,.18)}
 .post-actions .pin-btn.pinned{background:linear-gradient(90deg,rgba(232,54,79,.9),rgba(123,47,247,.9));color:#fff;border-color:transparent}
 .pinned-empty{padding-top:4px}
 html[data-theme="light"] .pinned-badge{background:rgba(232,54,79,.08)}
+/* ---------- Notes 💭 (24-hour thought bubble) ---------- */
+.notes-head{display:flex;align-items:baseline;gap:8px;padding:10px 16px 0}
+.notes-head b{font-size:15px}
+.notes-head span{color:var(--muted);font-size:12.5px}
+.notes-rail{display:flex;gap:14px;overflow-x:auto;padding:8px 16px 6px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.notes-rail::-webkit-scrollbar{display:none}
+.note-item{flex:0 0 auto;width:92px;display:flex;flex-direction:column;align-items:center;gap:5px;color:var(--text);padding:0}
+.note-bubble{position:relative;max-width:92px;min-height:34px;display:flex;align-items:center;background:var(--panel2);border:1px solid rgba(232,54,79,.45);border-radius:16px;padding:7px 10px;font-size:12.5px;font-weight:650;line-height:1.35;text-align:center;word-break:break-word;box-shadow:var(--shadow)}
+.note-bubble::after{content:"";position:absolute;left:50%;bottom:-6px;width:10px;height:10px;transform:translateX(-50%) rotate(45deg);background:var(--panel2);border-right:1px solid rgba(232,54,79,.45);border-bottom:1px solid rgba(232,54,79,.45)}
+.note-bubble.empty{border-style:dashed;color:var(--muted);font-weight:600}
+.note-item .avatar{width:52px;height:52px;font-size:20px;margin-top:5px}
+.note-name{max-width:92px;font-size:12px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.note-editor{margin:6px 14px 10px;padding:14px;border-radius:18px;background:linear-gradient(160deg,rgba(232,54,79,.14),rgba(123,47,247,.14));border:1px solid rgba(232,54,79,.45);animation:rise .25s ease both}
+.note-editor h3{font-size:16px;margin-bottom:4px}
+.note-editor p{color:var(--muted);font-size:13px;line-height:1.45}
+.note-editor textarea{width:100%;margin-top:10px;background:var(--panel2);color:var(--text);border:1px solid rgba(255,255,255,.16);border-radius:14px;padding:12px 14px;font:inherit;font-size:16px;line-height:1.45;resize:none;box-sizing:border-box}
+.note-editor textarea:focus{outline:none;border-color:#c084fc;box-shadow:0 0 0 3px rgba(123,47,247,.3)}
+.note-prompts{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}
+.note-prompt{padding:7px 12px;border-radius:999px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);font-size:13px;font-weight:700;color:var(--text)}
+.note-editor-row{display:flex;align-items:center;gap:8px;margin-top:12px;flex-wrap:wrap}
+.note-editor-row .post-btn{margin-left:auto;padding:11px 20px}
+.note-delete{color:#ff8fa3;font-weight:750;padding:9px 12px;border-radius:999px}
+.note-delete.armed{background:linear-gradient(90deg,rgba(232,54,79,.9),rgba(180,20,50,.9));color:#fff}
+.note-viewer{position:fixed;inset:0;z-index:86;background:rgba(0,0,0,.72);display:grid;place-items:center;padding:20px;animation:rise .25s ease both}
+.note-card{width:min(360px,100%);background:var(--panel);border:1px solid rgba(232,54,79,.5);border-radius:24px;padding:24px 20px;text-align:center;box-shadow:var(--shadow)}
+.note-card .avatar{width:64px;height:64px;font-size:25px;margin:0 auto}
+.note-card h3{margin-top:10px;font-size:18px}
+.note-card .handle{color:var(--muted);font-size:13.5px;margin-top:2px}
+.note-card-text{margin:16px auto 4px;background:var(--panel2);border:1px solid rgba(232,54,79,.45);border-radius:18px;padding:14px 16px;font-size:18px;font-weight:750;line-height:1.45;word-break:break-word}
+.note-card-actions{display:flex;gap:9px;justify-content:center;margin-top:18px;flex-wrap:wrap}
+.note-card-actions button{padding:12px 20px;border-radius:999px;font-weight:800}
+.profile-note{display:inline-block;margin-top:11px;max-width:88%;background:var(--panel2);border:1px solid rgba(232,54,79,.5);border-radius:16px;padding:9px 14px;font-size:14px;font-weight:700;line-height:1.45;word-break:break-word;color:var(--text)}
+.profile-note small{display:block;color:var(--muted);font-size:11.5px;font-weight:650;margin-top:3px}
+.people-note{display:block;color:#ff8fa3;font-size:13px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+html[data-theme="light"] .note-prompt{background:rgba(0,0,0,.05);border-color:rgba(0,0,0,.12)}
 </style>
 </head>
 <body>
@@ -652,7 +687,7 @@ setInterval(function(){
       });
   } else if (state.tab === "feed"){
     var c = document.getElementById("composer");
-    if ((!c || !c.value) && !state.composerText && !state.composerImage && !state.storyOpen && !state.storyViewer && !state.editPostId){ loadFeed(); loadStories(); }
+    if ((!c || !c.value) && !state.composerText && !state.composerImage && !state.storyOpen && !state.storyViewer && !state.editPostId && !state.noteOpen && !state.noteViewId){ loadFeed(); loadStories(); loadNotes(); }
   }
 }, 6000);
 
@@ -695,7 +730,10 @@ var state = {
   deleteArmId: null, deleteBusyId: null, postNote: "",
   myPosts: [], myPostsLoading: false, myPostsError: "", pinBusyId: null,
   coverUrl: null, coverBusy: false, coverError: "", coverNote: "", coverRemoveArm: false,
-  viewCoverUrl: null, editDraft: null
+  viewCoverUrl: null, editDraft: null,
+  notes: [], notesError: "", noteOpen: false, noteText: "", noteBusy: false,
+  noteError: "", noteMsg: "", noteDeleteArm: false, noteViewId: null, viewNote: null,
+  pendingMsgDraft: ""
 };
 var feedChannel = null, msgChannel = null, badgeSeq = 0;
 
@@ -970,7 +1008,7 @@ function cleanBody(body){
   var poll = parsePoll(text);
   text = poll ? poll.question : text;
   return text.replace(/\n?\[\[LINKUP_EDITED\]\]\s*$/, "")
-    .replace(/\n?\[\[LINKUP_(?:CHATIMG|CHATVOICE|COVER)\]\]\s*$/, "").trim();
+    .replace(/\n?\[\[LINKUP_(?:CHATIMG|CHATVOICE|COVER|NOTE)\]\]\s*$/, "").trim();
 }
 /* ---------- Edit / delete your own posts ✏️🗑️ ----------
    Editing rewrites the post row's body and stamps a hidden
@@ -1002,7 +1040,8 @@ function rebuildEditedBody(post, newText){
       || text.indexOf("[[LINKUP_PINNED]]") > -1
       || text.indexOf("[[LINKUP_CHATIMG]]") > -1
       || text.indexOf("[[LINKUP_CHATVOICE]]") > -1
-      || text.indexOf("[[LINKUP_COVER]]") > -1)
+      || text.indexOf("[[LINKUP_COVER]]") > -1
+      || text.indexOf("[[LINKUP_NOTE]]") > -1)
     text += "\u200b"; /* typed markers stay plain text */
   var suffix = postMarkerSuffix(post.body);
   if (!text && postImageUrl(post) && !suffix) text = "📷";
@@ -1386,7 +1425,7 @@ function isStoryPost(row){ return !!parseStory(row && row.body); }
    filtered out of Feed/Explore/Trending/Saved/profile/counts
    exactly like stories, so a chat picture never shows as a post. */
 function isChatImagePost(row){
-  return /\n?\[\[LINKUP_(?:CHATIMG|CHATVOICE|COVER)\]\]\s*$/.test(String((row && row.body) || ""));
+  return /\n?\[\[LINKUP_(?:CHATIMG|CHATVOICE|COVER|NOTE)\]\]\s*$/.test(String((row && row.body) || ""));
 }
 /* Profile cover photos 🖼️: stored as a hidden post row (image_url
    holds the picture, body ends [[LINKUP_COVER]]) — same pattern as
@@ -1463,6 +1502,243 @@ async function removeCover(){
   }
   state.coverUrl = null; state.coverNote = "Cover photo removed ✓ Your profile shows the Linkup gradient again.";
   render();
+}
+/* ---------- Notes 💭 (24-hour thought bubble) ----------
+   A note is a short thought (60 chars) shown in a bubble above
+   your avatar at the top of Feed, on your profile and in People
+   for 24 hours, then it disappears. Real cross-user notes with
+   no schema change: a hidden post row ending [[LINKUP_NOTE]]
+   (same pattern as stories/covers), newest note per person
+   wins, older note rows are cleaned up on change. Hidden rows
+   are filtered out of Feed/Explore/Trending/Saved/profile post
+   lists/counts/mentions/shared links by isChatImagePost, so a
+   note never appears as a post; typing the marker yourself in
+   a post/story/edit stays plain text. Tapping someone's note
+   opens it with a Reply button that starts a chat about it. */
+var NOTE_MAX = 60;
+var NOTE_PROMPTS = ["🔥 Locked in", "🎧 Listening to…", "💭 Thinking about…",
+  "🚀 Building something", "😴 Resting today", "❤️ Grateful", "📚 Study mode", "⚽ Match day"];
+var noteLoadSeq = 0;
+function parseNote(body){
+  var m = String(body || "").match(/\n?\[\[LINKUP_NOTE\]\]\s*$/);
+  if (!m) return null;
+  var text = String(body).slice(0, m.index).trim();
+  return text ? { text: text } : null;
+}
+function isNotePost(row){ return !!parseNote(row && row.body); }
+function noteIsLive(row, now){
+  if (!isNotePost(row)) return false;
+  var age = (now || Date.now()) - new Date(row.created_at).getTime();
+  return age >= -5 * 60 * 1000 && age < STORY_MS;
+}
+function noteTimeLeft(row){
+  var left = STORY_MS - (Date.now() - new Date(row.created_at).getTime());
+  if (left <= 0) return "expired";
+  var mins = Math.ceil(left / 60000);
+  if (mins < 60) return mins + "m left";
+  return Math.ceil(mins / 60) + "h left";
+}
+/* Newest live note per person; Berry first, then newest. */
+function latestNotes(rows){
+  var byAuthor = {}, now = Date.now();
+  (rows || []).forEach(function(r){
+    if (!noteIsLive(r, now)) return;
+    var cur = byAuthor[r.author_id];
+    if (!cur || new Date(r.created_at) > new Date(cur.created_at)) byAuthor[r.author_id] = r;
+  });
+  return Object.keys(byAuthor).map(function(id){ return byAuthor[id]; }).sort(function(a, b){
+    var aBerry = isBerry(a.author), bBerry = isBerry(b.author);
+    if (aBerry !== bBerry) return aBerry ? -1 : 1;
+    return new Date(b.created_at) - new Date(a.created_at);
+  });
+}
+function myNote(){
+  if (!state.me) return null;
+  return state.notes.find(function(n){ return n.author_id === state.me.id && noteIsLive(n); }) || null;
+}
+function noteFor(userId){
+  return state.notes.find(function(n){ return n.author_id === userId && noteIsLive(n); }) || null;
+}
+async function fetchNoteRows(userId){
+  return sb.from("posts").select("id,body,created_at,author_id")
+    .eq("author_id", userId).ilike("body", "LINKUP_NOTE")
+    .order("created_at", { ascending: false }).limit(20);
+}
+async function loadNotes(){
+  if (!state.me) return;
+  var seq = ++noteLoadSeq;
+  var since = new Date(Date.now() - STORY_MS).toISOString();
+  var res = await sb.from("posts").select("id,body,created_at,author_id, author:profiles!posts_author_id_fkey(*)")
+    .ilike("body", "LINKUP_NOTE").gte("created_at", since)
+    .order("created_at", { ascending: false }).limit(100);
+  if (seq !== noteLoadSeq) return;
+  if (res.error){
+    state.notesError = "Notes could not load — check your connection.";
+    if (state.tab === "feed" && !state.noteOpen && !state.noteViewId && !state.composerText) render();
+    return;
+  }
+  var fresh = latestNotes(res.data || []);
+  /* Keep a just-saved note visible if this reload raced the insert. */
+  var mine = myNote();
+  if (mine && !fresh.some(function(n){ return n.author_id === state.me.id; })
+      && Date.now() - new Date(mine.created_at).getTime() < 5 * 60 * 1000)
+    fresh = [mine].concat(fresh);
+  state.notes = fresh;
+  state.notesError = "";
+  if (state.noteViewId && !noteFor(state.noteViewId) && state.tab === "feed"){ /* viewer shows expired state */ }
+  var searchFocused = document.activeElement && document.activeElement.id === "people-search";
+  if (state.tab === "feed" && !state.noteOpen && !state.noteViewId && !state.storyOpen
+      && !state.storyViewer && !state.composerText && !state.composerImage && !state.editPostId) render();
+  else if (state.tab === "profile" && !state.editing) render();
+  else if (state.tab === "people" && !searchFocused) render();
+}
+function openNoteEditor(){
+  if (state.tab !== "feed") switchTab("feed");
+  state.composerText = val("composer") || state.composerText;
+  var mine = myNote();
+  state.noteOpen = true; state.noteError = ""; state.noteMsg = ""; state.noteDeleteArm = false;
+  state.noteText = mine ? parseNote(mine.body).text : state.noteText;
+  render();
+  var ta = document.getElementById("note-input");
+  if (ta){ ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
+}
+async function saveNote(){
+  if (state.noteBusy) return;
+  var text = (val("note-input") || state.noteText || "").replace(/\s+/g, " ").trim();
+  state.noteText = text;
+  if (!text){
+    state.noteError = "Write a short thought first — or tap a prompt below.";
+    render();
+    var ta = document.getElementById("note-input"); if (ta) ta.focus();
+    return;
+  }
+  if (text.length > NOTE_MAX){
+    state.noteError = "Notes are " + NOTE_MAX + " characters max — shorten it a little.";
+    render(); return;
+  }
+  if (text.indexOf("[[LINKUP_NOTE]]") > -1) text = text + "\u200b"; /* typed marker stays plain text */
+  state.noteBusy = true; state.noteError = ""; render();
+  var res = await sb.from("posts")
+    .insert({ author_id: state.me.id, body: text + "\n[[LINKUP_NOTE]]" })
+    .select().single();
+  if (res.error || !res.data){
+    state.noteBusy = false;
+    state.noteError = "Your note did not save — check your connection and tap Share note again. Your words are still here.";
+    render(); return;
+  }
+  var inserted = Object.assign({}, res.data, { author: state.me });
+  state.notes = [inserted].concat(state.notes.filter(function(n){ return n.author_id !== state.me.id; }));
+  /* Best-effort cleanup of older note rows; newest wins either way. */
+  var old = await fetchNoteRows(state.me.id);
+  var stale = (old.data || []).filter(function(r){ return isNotePost(r) && r.id !== res.data.id; });
+  for (var i = 0; i < stale.length; i++)
+    await sb.from("posts").delete().eq("id", stale[i].id).eq("author_id", state.me.id);
+  state.noteBusy = false; state.noteOpen = false; state.noteText = ""; state.noteDeleteArm = false;
+  state.noteMsg = "Note shared 💭 It sits above your picture for 24 hours.";
+  render();
+  loadNotes();
+}
+async function deleteNote(){
+  if (state.noteBusy) return;
+  state.noteText = val("note-input") || state.noteText;
+  if (!state.noteDeleteArm){ state.noteDeleteArm = true; render(); return; }
+  state.noteDeleteArm = false; state.noteBusy = true; state.noteError = ""; render();
+  var res = await fetchNoteRows(state.me.id);
+  var rows = (res.data || []).filter(function(r){ return isNotePost(r); });
+  var failed = !!res.error;
+  for (var i = 0; i < rows.length; i++){
+    var del = await sb.from("posts").delete().eq("id", rows[i].id).eq("author_id", state.me.id);
+    if (del.error) failed = true;
+  }
+  state.noteBusy = false;
+  if (failed){
+    state.noteError = "Your note could not be removed — check your connection and try again.";
+    render(); loadNotes(); return;
+  }
+  state.notes = state.notes.filter(function(n){ return n.author_id !== state.me.id; });
+  state.noteOpen = false; state.noteText = "";
+  state.noteMsg = "Note removed ✓";
+  render();
+}
+async function replyToNote(authorId){
+  var note = noteFor(authorId)
+    || (state.viewNote && state.viewProfile && state.viewProfile.id === authorId ? state.viewNote : null);
+  var text = note ? parseNote(note.body).text : "";
+  state.noteViewId = null;
+  state.pendingMsgDraft = text ? "💭 About your note “" + text + "” — " : "";
+  await openWith(authorId);
+  var mi = document.getElementById("msg-input");
+  if (mi){ mi.focus(); mi.setSelectionRange(mi.value.length, mi.value.length); }
+}
+function notesRailHtml(){
+  var mine = myNote();
+  var others = state.notes.filter(function(n){ return n.author_id !== state.me.id && noteIsLive(n); });
+  var h = '<div class="notes-head"><b>💭 Notes</b><span>thoughts for 24 hours — tap yours to share</span></div>'
+    + '<div class="notes-rail" aria-label="Notes">'
+    + '<button class="note-item" data-action="note-open" aria-label="'
+    + (mine ? "Edit your note" : "Share a note") + '">'
+    + '<span class="note-bubble' + (mine ? "" : " empty") + '">'
+    + esc(mine ? parseNote(mine.body).text : "Share a thought…") + '</span>'
+    + avatarHtml(state.me)
+    + '<span class="note-name">' + (mine ? "Your note · " + noteTimeLeft(mine) : "Your note") + '</span></button>';
+  h += others.map(function(n){
+    var a = n.author || {};
+    return '<button class="note-item" data-action="note-view" data-id="' + n.author_id
+      + '" aria-label="View note from ' + esc(a.username || "user") + '">'
+      + '<span class="note-bubble">' + esc(parseNote(n.body).text) + '</span>'
+      + avatarHtml(a)
+      + '<span class="note-name">' + displayName(a) + '</span></button>';
+  }).join("");
+  h += '</div>';
+  if (state.noteMsg) h += '<p class="note" style="text-align:center">' + esc(state.noteMsg) + '</p>';
+  if (state.notesError && !state.notes.length)
+    h += '<p class="note" style="text-align:center">' + esc(state.notesError) + '</p>';
+  else if (!others.length && !mine)
+    h += '<p class="note" style="text-align:center">💭 No notes yet — tap “Share a thought…” above and be the first.</p>';
+  return h;
+}
+function noteEditorHtml(){
+  if (!state.noteOpen) return "";
+  var mine = myNote();
+  return '<div class="note-editor"><h3>💭 ' + (mine ? "Edit your note" : "Share a note") + '</h3>'
+    + '<p>One short thought, shown above your picture in Feed, on your profile and in People. It disappears after 24 hours.</p>'
+    + '<textarea id="note-input" rows="2" maxlength="' + NOTE_MAX + '" placeholder="What is on your mind?">' + esc(state.noteText) + '</textarea>'
+    + '<div class="note-prompts">' + NOTE_PROMPTS.map(function(pr){
+        return '<button class="note-prompt" data-action="note-prompt" data-q="' + esc(pr) + '">' + esc(pr) + '</button>';
+      }).join("") + '</div>'
+    + (state.noteError ? '<p class="composer-hint">' + esc(state.noteError) + '</p>' : '')
+    + '<div class="note-editor-row"><span class="post-meta" id="note-count">' + state.noteText.length + '/' + NOTE_MAX + '</span>'
+    + (mine ? '<button class="note-delete' + (state.noteDeleteArm ? " armed" : "") + '" data-action="note-delete"'
+        + (state.noteBusy ? " disabled" : "") + '>' + (state.noteDeleteArm ? "Remove note? Tap again" : "🗑️ Remove") + '</button>' : '')
+    + '<button class="attach-btn" data-action="note-cancel"' + (state.noteBusy ? " disabled" : "") + '>Cancel</button>'
+    + '<button class="post-btn" data-action="note-save"' + (state.noteBusy ? " disabled" : "") + '>'
+    + (state.noteBusy ? "Sharing…" : mine ? "Update note" : "Share note") + '</button></div></div>';
+}
+function noteViewerHtml(){
+  if (!state.noteViewId) return "";
+  var note = noteFor(state.noteViewId);
+  if (!note)
+    return '<div class="note-viewer"><div class="note-card"><p style="font-size:38px">💭</p>'
+      + '<h3>That note has expired</h3><p class="handle">Notes last 24 hours.</p>'
+      + '<div class="note-card-actions"><button class="edit-cancel-btn" data-action="note-view-close">Close</button></div></div></div>';
+  var a = note.author || {};
+  return '<div class="note-viewer"><div class="note-card">' + avatarHtml(a)
+    + '<h3>' + displayName(a) + badge(a, 18) + '</h3>'
+    + '<p class="handle">@' + esc(a.username || "") + ' · ' + noteTimeLeft(note) + '</p>'
+    + '<div class="note-card-text">💭 ' + esc(parseNote(note.body).text) + '</div>'
+    + '<div class="note-card-actions">'
+    + '<button class="post-btn" data-action="note-reply" data-id="' + note.author_id + '">💬 Reply</button>'
+    + '<button class="edit-cancel-btn" data-action="view-profile" data-id="' + note.author_id + '">👤 Profile</button>'
+    + '<button class="edit-cancel-btn" data-action="note-view-close">Close</button>'
+    + '</div></div></div>';
+}
+function profileNoteHtml(note, mine){
+  if (!note || !noteIsLive(note)) return "";
+  var inner = '💭 ' + esc(parseNote(note.body).text)
+    + '<small>Note · ' + noteTimeLeft(note) + (mine ? ' · tap to edit' : '') + '</small>';
+  return mine
+    ? '<div><button class="profile-note" data-action="note-open">' + inner + '</button></div>'
+    : '<div><span class="profile-note">' + inner + '</span></div>';
 }
 function storyIsLive(row, now){
   if (!isStoryPost(row)) return false;
@@ -1788,7 +2064,7 @@ async function createStory(){
     var ta = document.getElementById("story-text"); if (ta) ta.focus();
     return;
   }
-  if (parseStory(text) || text.indexOf("[[LINKUP_CHATIMG]]") > -1 || text.indexOf("[[LINKUP_CHATVOICE]]") > -1 || text.indexOf("[[LINKUP_COVER]]") > -1) text = text + "\u200b"; /* typed marker stays plain text */
+  if (parseStory(text) || text.indexOf("[[LINKUP_CHATIMG]]") > -1 || text.indexOf("[[LINKUP_CHATVOICE]]") > -1 || text.indexOf("[[LINKUP_COVER]]") > -1 || text.indexOf("[[LINKUP_NOTE]]") > -1) text = text + "\u200b"; /* typed marker stays plain text */
   state.storyText = text; state.storyHint = ""; state.storyBusy = true; render();
   var row = { author_id: state.me.id, body: (text || "📷") + "\n[[LINKUP_STORY]]" };
   var res;
@@ -2108,6 +2384,8 @@ function feedHtml(){
     + '</button></div></div>'
     + shareBannerHtml()
     + (state.postNote ? '<p class="note" style="text-align:center">'+esc(state.postNote)+'</p>' : '')
+    + notesRailHtml()
+    + noteEditorHtml()
     + storyRailHtml()
     + storyEditorHtml()
     + suggestedHtml()
@@ -2142,6 +2420,7 @@ function feedHtml(){
     h += '<p class="empty">No posts yet.<br>Be the first — write something above and tap Post.</p>';
   h += shown.map(function(post, i){ return postHtml(post, state.feedMode === "top" ? i + 1 : null); }).join("");
   h += storyViewerHtml();
+  h += noteViewerHtml();
   return h;
 }
 async function loadFeed(){
@@ -2188,7 +2467,7 @@ async function loadNotifications(){
     .order("created_at", { ascending: false }).limit(50);
   if (mine.error){ state.notifLoading = false; state.notifError = "Could not load notifications — check your connection and try again."; if (state.tab === "alerts") render(); return false; }
   var myPosts = {}, myStories = {};
-  (mine.data || []).forEach(function(r){ if (isCoverPost(r)) return; myPosts[r.id] = cleanBody(r.body); if (isStoryPost(r)) myStories[r.id] = true; });
+  (mine.data || []).forEach(function(r){ if (isCoverPost(r) || isNotePost(r)) return; myPosts[r.id] = cleanBody(r.body); if (isStoryPost(r)) myStories[r.id] = true; });
   var ids = Object.keys(myPosts);
   var jobs = [sb.from("follows").select("follower_id,created_at").eq("following_id", state.me.id)
     .order("created_at", { ascending: false }).limit(30),
@@ -2539,7 +2818,7 @@ function startQuoteRepost(id){
 async function createPost(){
   var body = (val("composer") || state.composerText || "").trim(), image = state.composerImage;
   if (state.composerBusy) return;
-  if (parseStory(body) || parseQuote(body) || body.indexOf("[[LINKUP_EDITED]]") > -1 || body.indexOf("[[LINKUP_PINNED]]") > -1 || body.indexOf("[[LINKUP_CHATIMG]]") > -1 || body.indexOf("[[LINKUP_CHATVOICE]]") > -1 || body.indexOf("[[LINKUP_COVER]]") > -1) body = body + "\u200b"; /* typed markers stay plain text */
+  if (parseStory(body) || parseQuote(body) || body.indexOf("[[LINKUP_EDITED]]") > -1 || body.indexOf("[[LINKUP_PINNED]]") > -1 || body.indexOf("[[LINKUP_CHATIMG]]") > -1 || body.indexOf("[[LINKUP_CHATVOICE]]") > -1 || body.indexOf("[[LINKUP_COVER]]") > -1 || body.indexOf("[[LINKUP_NOTE]]") > -1) body = body + "\u200b"; /* typed markers stay plain text */
   if (state.quotePost && state.pollOpen){
     state.composerText = body;
     state.composerHint = "A repost cannot also be a poll — remove the poll (✕ Remove poll) or cancel the repost (✕), then tap Post.";
@@ -2785,6 +3064,7 @@ function personHtml(){
     + '<h2>'+displayName(p)+badge(p,22)+'</h2>'
     + '<div class="handle">@'+esc(p.username || "")+'</div>'
     + (p.bio ? '<p class="bio">'+esc(p.bio)+'</p>' : '')
+    + profileNoteHtml(state.viewNote, false)
     + (joinedLabel(p) ? '<p class="joined">📅 '+esc(joinedLabel(p))+'</p>' : '')
     + (state.viewFollowsMe && !isMe ? '<span class="follows-you">Follows you</span>' : '')
     + '<div class="stats"><div><b>'+state.viewCounts.posts+'</b><span>Posts</span></div>'
@@ -2794,7 +3074,9 @@ function personHtml(){
     h += '<div class="person-actions">'
       + '<button class="follow-btn'+(state.viewFollowing ? " following" : "")+'" data-action="follow-person" data-id="'+p.id+'">'
       + (state.viewFollowing ? "Following ✓" : "Follow")+'</button>'
-      + '<button class="msg-small" data-action="message-person" data-id="'+p.id+'">💬 Message</button></div>';
+      + '<button class="msg-small" data-action="message-person" data-id="'+p.id+'">💬 Message</button>'
+      + (state.viewNote && noteIsLive(state.viewNote) ? '<button class="msg-small" data-action="note-reply" data-id="'+p.id+'">💭 Reply to note</button>' : '')
+      + '</div>';
   if (state.viewError) h += '<p class="note" style="text-align:center">'+esc(state.viewError)+'</p>';
   if (state.postNote) h += '<p class="note" style="text-align:center">'+esc(state.postNote)+'</p>';
   h += '<div class="explore-title">Posts</div>';
@@ -2816,7 +3098,8 @@ async function loadViewProfile(id){
     sb.from("follows").select("following_id", { count: "exact", head: true }).eq("follower_id", id),
     sb.from("follows").select("following_id").eq("follower_id", state.me.id).eq("following_id", id),
     sb.from("follows").select("follower_id").eq("follower_id", id).eq("following_id", state.me.id),
-    fetchCoverRows(id)
+    fetchCoverRows(id),
+    fetchNoteRows(id)
   ]);
   if (seq !== viewSeq || state.tab !== "person") return;
   if (!jobs[0].data){
@@ -2846,6 +3129,8 @@ async function loadViewProfile(id){
   state.peopleFollowing[id] = state.viewFollowing;
   state.viewFollowsMe = !!(jobs[6].data && jobs[6].data.length);
   state.viewCoverUrl = coverUrlFromRows((jobs[7] && jobs[7].data) || []);
+  var noteRows = ((jobs[8] && jobs[8].data) || []).filter(function(r){ return noteIsLive(r); });
+  state.viewNote = noteRows.length ? Object.assign({}, noteRows[0], { author: jobs[0].data }) : null;
   if (jobs[1].error) state.viewError = "Posts could not load — check your connection and tap Back, then open this profile again.";
   state.viewLoading = false;
   render();
@@ -2860,6 +3145,7 @@ function openProfile(id){
   state.viewProfile = cachedProfile(id) || { id: id };
   state.viewPosts = []; state.viewCounts = { posts: 0, followers: 0, following: 0 };
   state.viewFollowing = !!state.peopleFollowing[id]; state.viewFollowsMe = false; state.viewCoverUrl = null;
+  state.viewNote = noteFor(id); state.noteViewId = null;
   state.viewError = ""; state.tab = "person";
   render();
   loadViewProfile(id);
@@ -2895,7 +3181,9 @@ function peopleHtml(){
     var following = !!state.peopleFollowing[p.id];
     return '<div class="person-row"><button class="author-link" data-action="view-profile" data-id="'+p.id+'" aria-label="View @'+esc(p.username)+' profile">'+avatarHtml(p)
       + '<span class="grow"><span class="chat-name">'+displayName(p)+badge(p) + '</span>'
-      + '<span class="chat-last" style="display:block">@'+esc(p.username)+(p.bio ? ' · '+esc(p.bio) : '')+'</span></span></button>'
+      + '<span class="chat-last" style="display:block">@'+esc(p.username)+(p.bio ? ' · '+esc(p.bio) : '')+'</span>'
+      + (noteFor(p.id) ? '<span class="people-note">💭 '+esc(parseNote(noteFor(p.id).body).text)+'</span>' : '')
+      + '</span></button>'
       + '<button class="msg-small" data-action="message-person" data-id="'+p.id+'">Message</button>'
       + '<button class="follow-btn'+(following?" following":"")+'" data-action="follow-person" data-id="'+p.id+'">'
       + (following ? "Following" : "Follow") + '</button></div>';
@@ -3174,7 +3462,7 @@ function typingHtml(){
     + '<div class="typing-label">' + name + ' is typing…</div>';
 }
 async function openConversation(conv){
-  state.activeConv = conv; state.chatsError = ""; state.msgDraft = ""; state.msgReactPicker = null; state.msgReplyTo = null;
+  state.activeConv = conv; state.chatsError = ""; state.msgDraft = state.pendingMsgDraft || ""; state.pendingMsgDraft = ""; state.msgReactPicker = null; state.msgReplyTo = null;
   state.editMsgId = null; state.editMsgText = ""; state.editMsgError = ""; state.deleteMsgArmId = null; state.msgNote = "";
   state.msgImage = null; state.msgImagePostId = null; state.msgImageView = null;
   cancelVoiceRecording(); state.msgVoice = null; state.msgVoicePostId = null; state.msgVoiceDur = 0;
@@ -3949,6 +4237,7 @@ function profileHtml(){
     + '<h2>'+displayName(me)+badge(me,22)+'</h2>'
     + '<div class="handle">@'+esc(me.username)+'</div>'
     + (me.bio ? '<p class="bio">'+esc(me.bio)+'</p>' : '')
+    + profileNoteHtml(myNote(), true)
     + (state.coverError ? '<p class="err">'+esc(state.coverError)+'</p>' : '')
     + (state.coverNote ? '<p class="ok">'+esc(state.coverNote)+'</p>' : '')
     + '<div class="stats"><div><b>'+state.counts.posts+'</b><span>Posts</span></div>'
@@ -3970,6 +4259,7 @@ function profileHtml(){
     if (state.profileSaved) h += '<p class="ok pad">Profile saved ✓</p>';
     h += themeGridHtml()
       + '<button class="menu-row" data-action="edit-profile"><span>✏️ Edit Profile</span><span>›</span></button>'
+      + '<button class="menu-row" data-action="note-open"><span>💭 My note</span><span class="post-meta">'+(myNote() ? esc(parseNote(myNote().body).text) + ' ›' : 'Share a thought ›')+'</span></button>'
       + '<label class="menu-row" for="cover-input" style="cursor:pointer"><span>🖼️ Cover photo</span><span class="post-meta">'+(cover ? "Change ›" : "Add ›")+'</span></label>'
       + '<button class="menu-row" data-action="open-saved"><span>🔖 Saved Posts</span><span class="post-meta">'+state.savedIds.length+' ›</span></button>'
       + '<div class="menu-row"><span>⚙️ Settings</span><span class="post-meta">Phase 2</span></div>'
@@ -4022,10 +4312,10 @@ async function saveProfile(){
 function enterApp(){
   state.tab = "feed"; /* Feed first, like Instagram */
   loadSavedIds(); loadFeedMode(); loadTheme(); loadStorySeen(); readSharedPostParam(); render();
-  loadBerrySuggestion(); loadFeed().then(maybeOpenSharedPost); loadStories(); loadNotifications(); loadFollowingIds(); loadChatUnread(); loadMyCover();
+  loadBerrySuggestion(); loadFeed().then(maybeOpenSharedPost); loadStories(); loadNotes(); loadNotifications(); loadFollowingIds(); loadChatUnread(); loadMyCover();
   if (feedChannel) sb.removeChannel(feedChannel);
   feedChannel = sb.channel("feed-live")
-    .on("postgres_changes", { event: "*", schema: "public", table: "posts" }, function(){ loadFeed(); loadStories(); })
+    .on("postgres_changes", { event: "*", schema: "public", table: "posts" }, function(){ loadFeed(); loadStories(); loadNotes(); })
     .on("postgres_changes", { event: "*", schema: "public", table: "post_likes" }, function(){ loadFeed(); })
     .subscribe();
 }
@@ -4035,10 +4325,10 @@ function switchTab(tab){
   if (tab !== "feed" && tab !== "profile") state.themeNote = "";
   if (tab !== "chats"){ stopTypingSignal(); state.typingFrom = null; cancelVoiceRecording(); state.activeConv = null; state.msgImage = null; state.msgImagePostId = null; state.msgImageView = null; state.msgVoice = null; state.msgVoicePostId = null; state.msgVoiceDur = 0; }
   render();
-  if (tab === "feed"){ loadBerrySuggestion(); loadFeed(); loadStories(); loadNotifications(); loadFollowingIds(); }
+  if (tab === "feed"){ loadBerrySuggestion(); loadFeed(); loadStories(); loadNotes(); loadNotifications(); loadFollowingIds(); }
   if (tab === "chats" && !state.activeConv) loadConversations().then(render);
-  if (tab === "people") loadPeople(state.peopleSearch);
-  if (tab === "profile"){ loadCounts(); loadMyPosts(); loadMyCover(); }
+  if (tab === "people"){ loadPeople(state.peopleSearch); loadNotes(); }
+  if (tab === "profile"){ loadCounts(); loadMyPosts(); loadMyCover(); loadNotes(); }
 }
 
 app.addEventListener("click", function(e){
@@ -4216,6 +4506,26 @@ app.addEventListener("click", function(e){
   else if (action === "msg-edit-save") saveEditMsg(id);
   else if (action === "msg-delete") deleteOwnMsg(id);
   else if (action === "cover-remove") removeCover();
+  else if (action === "note-open") openNoteEditor();
+  else if (action === "note-cancel"){
+    if (state.noteBusy) return;
+    state.noteText = val("note-input") || state.noteText;
+    state.noteOpen = false; state.noteError = ""; state.noteDeleteArm = false; render();
+  }
+  else if (action === "note-prompt"){
+    state.noteText = btn.getAttribute("data-q") || "";
+    state.noteError = ""; state.noteDeleteArm = false; render();
+    var nta = document.getElementById("note-input");
+    if (nta){ nta.focus(); nta.setSelectionRange(nta.value.length, nta.value.length); }
+  }
+  else if (action === "note-save") saveNote();
+  else if (action === "note-delete") deleteNote();
+  else if (action === "note-view"){
+    state.composerText = val("composer") || state.composerText;
+    state.noteViewId = id; state.noteMsg = ""; render();
+  }
+  else if (action === "note-view-close"){ state.noteViewId = null; render(); }
+  else if (action === "note-reply") replyToNote(id);
   else if (action === "edit-profile"){ state.editing = true; state.profileSaved = false; state.editDraft = { name: state.me.display_name || "", bio: state.me.bio || "" }; render(); }
   else if (action === "cancel-edit"){ state.editing = false; state.editDraft = null; state.coverRemoveArm = false; render(); }
   else if (action === "save-profile") saveProfile();
@@ -4223,6 +4533,11 @@ app.addEventListener("click", function(e){
 app.addEventListener("input", function(e){
   if (e.target.id === "msg-input"){ state.msgDraft = e.target.value; noteTypingInput(e.target.value); }
   if (e.target.id === "edit-post-input") state.editPostText = e.target.value;
+  if (e.target.id === "note-input"){
+    state.noteText = e.target.value;
+    var nc = document.getElementById("note-count");
+    if (nc) nc.textContent = e.target.value.length + "/" + NOTE_MAX;
+  }
   if (e.target.id === "edit-msg-input") state.editMsgText = e.target.value;
   if (e.target.id === "edit-name" || e.target.id === "edit-bio") captureEditDraft();
   if (e.target.id === "f-username") state.authForm.username = e.target.value;
@@ -4320,6 +4635,11 @@ app.addEventListener("keydown", function(e){
     }
   }
   if (e.key === "Escape" && state.msgImageView){ state.msgImageView = null; render(); return; }
+  if (e.key === "Escape" && state.noteViewId){ state.noteViewId = null; render(); return; }
+  if (e.key === "Escape" && state.noteOpen && !state.noteBusy){
+    state.noteText = val("note-input") || state.noteText;
+    state.noteOpen = false; state.noteError = ""; render(); return;
+  }
   if (e.key === "Escape" && state.editPostId && !state.editPostBusy){ cancelEditPost(); return; }
   if (e.key === "Escape" && state.tab === "person" && !state.storyViewer){ closeProfile(); return; }
   if (e.key === "Escape" && state.storyViewer){ closeStoryViewer(); return; }
