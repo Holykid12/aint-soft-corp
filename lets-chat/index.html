@@ -85,6 +85,14 @@ input,textarea{font:inherit;color:var(--text);min-height:36px}
 .comment-form input{flex:1;min-width:0;background:rgba(23,23,31,.9);border:1px solid var(--line);border-radius:999px;padding:11px 16px;outline:none;font-size:15px;transition:border-color .2s ease,box-shadow .2s ease}
 .comment-form input:focus,.search:focus,.msg-form input:focus{border-color:var(--purple);box-shadow:0 0 0 3px rgba(123,47,247,.2)}
 .send-btn{background:var(--grad);color:#fff;font-weight:750;padding:11px 20px;border-radius:999px;box-shadow:var(--glow)}
+.mention-box{margin:8px 0 4px;background:var(--panel2);border:1px solid rgba(155,48,255,.45);border-radius:16px;overflow:hidden;box-shadow:var(--shadow);animation:rise .25s ease both}
+.mention-head{padding:9px 14px 4px;font-size:11.5px;font-weight:850;letter-spacing:.1em;text-transform:uppercase;color:#ff8fa3}
+.mention-item{display:flex;align-items:center;gap:11px;width:100%;text-align:left;padding:9px 14px;border-radius:0}
+.mention-item.active,.mention-item:hover{background:rgba(123,47,247,.18)}
+.mention-item .grow{flex:1;min-width:0}
+.mention-name{font-weight:750;font-size:14.5px;display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.mention-empty{padding:10px 14px 13px;color:var(--muted);font-size:13.5px}
+.mention-following{font-size:11px;font-weight:750;color:#6ee7a8;border:1px solid rgba(110,231,168,.4);padding:3px 8px;border-radius:999px}
 .empty{text-align:center;color:var(--muted);padding:52px 30px;line-height:1.65;font-size:14.5px}
 .empty::before{content:"✦";display:block;font-size:26px;margin-bottom:12px;background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
 .loading-state{animation:pulse 1.3s ease-in-out infinite}
@@ -707,6 +715,107 @@ function richText(body){
   return esc(body)
     .replace(/#([A-Za-z_][A-Za-z0-9_]*)/g, '<button class="hashlink" data-action="tag-search" data-q="#$1">#$1</button>')
     .replace(/@([A-Za-z0-9_]{3,24})/g, '<button class="hashlink" data-action="mention-profile" data-q="$1">@$1</button>');
+}
+/* ---------- @Mention picker 📣 ----------
+   Type @ in the composer or a comment and real people pop up to
+   tap (Berry first, then people you follow) — no need to remember
+   exact usernames. Mentions also land in Notifications. The
+   picker is plain DOM next to the field, so typing, caret and
+   drafts are never wiped by a re-render. No schema change. */
+var mentionCtx = null, mentionTimer = null, mentionSeq = 0;
+function mentionTokenAt(value, caret){
+  var m = String(value || "").slice(0, caret).match(/(^|[\s(])@([A-Za-z0-9_]{0,24})$/);
+  if (!m) return null;
+  return { start: caret - m[2].length - 1, end: caret, query: m[2] };
+}
+function mentionsMe(body){
+  var u = String((state.me && state.me.username) || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if (!u) return false;
+  return new RegExp("(^|[^A-Za-z0-9_])@" + u + "(?![A-Za-z0-9_])", "i").test(String(body || ""));
+}
+function closeMentionPicker(){
+  mentionCtx = null; clearTimeout(mentionTimer); mentionSeq++;
+  var b = document.getElementById("mention-box"); if (b) b.remove();
+}
+function mentionBoxFor(input){
+  var old = document.getElementById("mention-box"); if (old) old.remove();
+  var box = document.createElement("div");
+  box.id = "mention-box"; box.className = "mention-box";
+  box.setAttribute("role", "listbox"); box.setAttribute("aria-label", "Mention someone");
+  var anchor = input.id === "comment-input" ? (input.closest(".comment-form") || input) : input;
+  anchor.parentNode.insertBefore(box, anchor.nextSibling);
+  return box;
+}
+function renderMentionItems(box){
+  if (!mentionCtx) return;
+  var head = '<div class="mention-head">📣 Mention someone</div>';
+  if (!mentionCtx.items.length){
+    box.innerHTML = head + '<div class="mention-empty">No one matches @' + esc(mentionCtx.query) + ' yet — keep typing their username.</div>';
+    return;
+  }
+  box.innerHTML = head + mentionCtx.items.map(function(person, i){
+    return '<button type="button" role="option" aria-selected="' + (i === mentionCtx.active) + '" class="mention-item' + (i === mentionCtx.active ? " active" : "") + '" data-action="mention-pick" data-username="' + esc(person.username) + '">'
+      + avatarHtml(person, "sm")
+      + '<span class="grow"><span class="mention-name">' + displayName(person) + badge(person, 14) + '</span>'
+      + '<span class="post-meta" style="display:block">@' + esc(person.username) + '</span></span>'
+      + (state.followingIds[person.id] ? '<span class="mention-following">Following</span>' : '')
+      + '</button>';
+  }).join("");
+}
+function updateMentionPicker(input){
+  if (!state.me || !input) return;
+  var caret = typeof input.selectionStart === "number" ? input.selectionStart : input.value.length;
+  var tok = mentionTokenAt(input.value, caret);
+  if (!tok){ closeMentionPicker(); return; }
+  mentionCtx = { inputId: input.id, start: tok.start, end: tok.end, query: tok.query, items: [], active: 0 };
+  var box = mentionBoxFor(input);
+  box.innerHTML = '<div class="mention-head">📣 Mention someone</div><div class="mention-empty">Searching people…</div>';
+  var seq = ++mentionSeq, q = tok.query;
+  clearTimeout(mentionTimer);
+  mentionTimer = setTimeout(async function(){
+    var query = sb.from("profiles")
+      .select("id,username,display_name,avatar_url,is_verified,badge_color")
+      .neq("id", state.me.id).limit(12);
+    if (q) query = query.or("username.ilike." + q + "%,display_name.ilike.%" + q + "%");
+    else query = query.order("username", { ascending: true });
+    var res = await query;
+    if (seq !== mentionSeq || !mentionCtx || mentionCtx.query !== q) return;
+    var rows = (res.data || []).filter(function(r){ return r.username; });
+    rows.sort(function(a, b){
+      var score = function(r){
+        return (isBerry(r) ? 0 : 4)
+          + (q && String(r.username).toLowerCase().indexOf(q.toLowerCase()) === 0 ? 0 : 2)
+          + (state.followingIds[r.id] ? 0 : 1);
+      };
+      return score(a) - score(b) || String(a.username).localeCompare(String(b.username));
+    });
+    mentionCtx.items = rows.slice(0, 6); mentionCtx.active = 0;
+    var liveBox = document.getElementById("mention-box");
+    if (liveBox) renderMentionItems(liveBox);
+  }, 180);
+}
+function pickMention(username){
+  if (!mentionCtx || !username) return;
+  var input = document.getElementById(mentionCtx.inputId);
+  if (!input){ closeMentionPicker(); return; }
+  var insert = "@" + username + " ";
+  input.value = input.value.slice(0, mentionCtx.start) + insert + input.value.slice(mentionCtx.end);
+  var caret = mentionCtx.start + insert.length;
+  if (input.id === "composer"){
+    state.composerText = input.value;
+    var c = document.getElementById("composer-count");
+    if (c) c.textContent = input.value.length + "/2000";
+  }
+  closeMentionPicker();
+  input.focus();
+  try { input.setSelectionRange(caret, caret); } catch(e){}
+}
+function moveMention(delta){
+  if (!mentionCtx || !mentionCtx.items.length) return;
+  var n = mentionCtx.items.length;
+  mentionCtx.active = (mentionCtx.active + delta + n) % n;
+  var box = document.getElementById("mention-box");
+  if (box) renderMentionItems(box);
 }
 /* ---------- Polls 📊 ----------
    A poll is a normal post whose body ends with a hidden marker
@@ -1767,9 +1876,9 @@ function postHtml(post, rank){
         + (c.author && c.author.id
           ? '<button class="author-link comment-author" data-action="view-profile" data-id="'+c.author.id+'" aria-label="View @'+esc(c.author.username||"")+' profile">'+avatarHtml(c.author,"sm")+'<b>'+displayName(c.author)+badge(c.author,14)+'</b></button>'
           : avatarHtml(c.author,"sm")+'<b>'+displayName(c.author)+badge(c.author,14)+'</b>')
-        + '<p class="grow">'+esc(c.body)+'</p></div>';
+        + '<p class="grow">'+richText(c.body)+'</p></div>';
     }).join("")
-    + '<div class="comment-form"><input id="comment-input" placeholder="Write a comment…" maxlength="1000">'
+    + '<div class="comment-form"><input id="comment-input" placeholder="Write a comment… (@ to mention)" maxlength="1000">'
     + '<button class="send-btn" data-action="add-comment" data-id="'+post.id+'">Send</button></div></div>';
   }
   return s + '</article>';
@@ -1828,7 +1937,7 @@ function feedHtml(){
     + storyRailHtml()
     + storyEditorHtml()
     + suggestedHtml()
-    + '<div class="composer"><textarea id="composer" placeholder="What\'s happening, '+displayName(state.me)+'?" maxlength="2000">'+esc(state.composerText)+'</textarea>'
+    + '<div class="composer"><textarea id="composer" placeholder="What\'s happening, '+displayName(state.me)+'? Type @ to mention" maxlength="2000">'+esc(state.composerText)+'</textarea>'
     + (state.composerImage ? '<div class="composer-preview"><img src="'+esc(state.composerImage)+'" alt="Picture to post">'
         + '<button class="preview-remove" data-action="remove-post-image" aria-label="Remove picture">×</button></div>' : '')
     + (state.quotePost ? '<div class="quote-banner"><span class="quote-tag">🔁 Reposting — add your take above (optional), then tap Post</span>'
@@ -1914,7 +2023,11 @@ async function loadNotifications(){
     sb.from("messages").select("sender_id,body,created_at").neq("sender_id", state.me.id)
       .ilike("body", "LINKUP_MSG_REACT").order("created_at", { ascending: false }).limit(50),
     sb.from("posts").select("id,author_id,body,created_at").neq("author_id", state.me.id)
-      .ilike("body", "LINKUP_QUOTE").order("created_at", { ascending: false }).limit(50)];
+      .ilike("body", "LINKUP_QUOTE").order("created_at", { ascending: false }).limit(50),
+    sb.from("posts").select("id,author_id,body,created_at").neq("author_id", state.me.id)
+      .ilike("body", "@" + state.me.username).order("created_at", { ascending: false }).limit(30),
+    sb.from("post_comments").select("post_id,author_id,body,created_at").neq("author_id", state.me.id)
+      .ilike("body", "@" + state.me.username).order("created_at", { ascending: false }).limit(30)];
   if (ids.length){
     jobs.push(sb.from("post_likes").select("post_id,user_id,created_at").in("post_id", ids)
       .neq("user_id", state.me.id).order("created_at", { ascending: false }).limit(30));
@@ -1922,8 +2035,12 @@ async function loadNotifications(){
       .neq("author_id", state.me.id).order("created_at", { ascending: false }).limit(30));
   }
   var res = await Promise.all(jobs);
-  var follows = res[0].data || [], likes = ids.length ? (res[4].data || []) : [],
-      comments = ids.length ? (res[5].data || []) : [];
+  var follows = res[0].data || [], likes = ids.length ? (res[6].data || []) : [],
+      comments = ids.length ? (res[7].data || []) : [];
+  var mentionPosts = ((res[4] || {}).data || []).filter(function(r){
+    return !isStoryPost(r) && mentionsMe(cleanBody(r.body)); });
+  var mentionComments = ((res[5] || {}).data || []).filter(function(r){
+    return !isMarkerComment(r.body) && !(r.post_id in myPosts) && mentionsMe(r.body); });
   var myMsgs = {};
   (res[1].data || []).forEach(function(r){ if (!msgReaction(r.body)) myMsgs[r.id] = r.body; });
   var msgReacts = [], seenReact = {};
@@ -1945,6 +2062,8 @@ async function loadNotifications(){
     var q = parseQuote(r.body); return q && (q.origId in myPosts);
   });
   quoteReposts.forEach(function(r){ actorIds[r.author_id] = 1; });
+  mentionPosts.forEach(function(r){ actorIds[r.author_id] = 1; });
+  mentionComments.forEach(function(r){ actorIds[r.author_id] = 1; });
   var actors = {};
   var actorList = Object.keys(actorIds);
   if (actorList.length){
@@ -1967,6 +2086,10 @@ async function loadNotifications(){
     at: r.created_at, postId: null, text: "started following you", snippet: "" }); });
   quoteReposts.forEach(function(r){ if (actors[r.author_id]) events.push({ kind: "comment", icon: "🔁", actor: actors[r.author_id],
     at: r.created_at, postId: r.id, text: "reposted your post", snippet: snippet(cleanBody(r.body) || myPosts[parseQuote(r.body).origId]) }); });
+  mentionPosts.forEach(function(r){ if (actors[r.author_id]) events.push({ kind: "comment", icon: "📣", actor: actors[r.author_id],
+    at: r.created_at, postId: r.id, text: "mentioned you in a post", snippet: snippet(cleanBody(r.body)) }); });
+  mentionComments.forEach(function(r){ if (actors[r.author_id]) events.push({ kind: "comment", icon: "📣", actor: actors[r.author_id],
+    at: r.created_at, postId: r.post_id, text: "mentioned you in a comment", snippet: snippet(r.body) }); });
   msgReacts.forEach(function(r){ if (actors[r.sender_id]) events.push({ kind: "msgreact", icon: reactionEmoji(r.rid),
     actor: actors[r.sender_id], at: r.at, postId: null,
     text: "reacted " + reactionEmoji(r.rid) + " to your message", snippet: snippet(r.snippet) }); });
@@ -1984,7 +2107,7 @@ function alertsHtml(){
   var h = '<div class="topbar"><button class="back-btn" data-action="back-feed">‹ Feed</button><h1>Notifications</h1><span></span></div>';
   if (state.notifError) h += '<p class="note">' + esc(state.notifError) + '</p>';
   if (state.notifLoading && !state.notifications.length) h += '<p class="empty loading-state">Loading notifications…</p>';
-  else if (!state.notifications.length) h += '<p class="empty">Nothing yet 🔔<br>When someone likes, reacts to, comments on or reposts your post, story or message, or follows you, it shows up here.</p>';
+  else if (!state.notifications.length) h += '<p class="empty">Nothing yet 🔔<br>When someone likes, reacts to, comments on, reposts or mentions you (@'+esc(state.me.username)+'), or follows you, it shows up here.</p>';
   h += state.notifications.map(function(e){
     var isNew = !state.notifSeenBefore || new Date(e.at) > new Date(state.notifSeenBefore);
     return '<button class="notif-row" data-action="notif-open" data-kind="'+e.kind+'" data-id="'+(e.postId || e.actor.id)+'">'
@@ -3104,6 +3227,7 @@ app.addEventListener("click", function(e){
   else if (action === "view-profile") openProfile(id);
   else if (action === "back-profile") closeProfile();
   else if (action === "mention-profile") openProfileByUsername(btn.getAttribute("data-q") || "");
+  else if (action === "mention-pick") pickMention(btn.getAttribute("data-username") || "");
   else if (action === "follow-person") toggleFollowPerson(id);
   else if (action === "message-person" || action === "open-with") openWith(id);
   else if (action === "open-conv"){
@@ -3135,7 +3259,9 @@ app.addEventListener("input", function(e){
     var c = document.getElementById("composer-count");
     if (c) c.textContent = e.target.value.length + "/2000";
     if (state.composerHint){ state.composerHint = ""; var h = document.getElementById("composer-hint"); if (h) h.remove(); }
+    updateMentionPicker(e.target);
   }
+  if (e.target.id === "comment-input") updateMentionPicker(e.target);
   if (e.target.id === "story-text"){
     state.storyText = e.target.value;
     if (state.storyHint){ state.storyHint = ""; var sh = document.getElementById("story-hint"); if (sh) sh.remove(); }
@@ -3194,6 +3320,14 @@ app.addEventListener("change", async function(e){
   if (e.target.id === "avatar-input" && e.target.files && e.target.files[0]) changeAvatar(e.target.files[0]);
 });
 app.addEventListener("keydown", function(e){
+  if (mentionCtx && e.target.id === mentionCtx.inputId){
+    if (e.key === "Escape"){ e.preventDefault(); closeMentionPicker(); return; }
+    if (e.key === "ArrowDown"){ e.preventDefault(); moveMention(1); return; }
+    if (e.key === "ArrowUp"){ e.preventDefault(); moveMention(-1); return; }
+    if ((e.key === "Enter" || e.key === "Tab") && mentionCtx.items.length){
+      e.preventDefault(); pickMention(mentionCtx.items[mentionCtx.active].username); return;
+    }
+  }
   if (e.key === "Escape" && state.editPostId && !state.editPostBusy){ cancelEditPost(); return; }
   if (e.key === "Escape" && state.tab === "person" && !state.storyViewer){ closeProfile(); return; }
   if (e.key === "Escape" && state.storyViewer){ closeStoryViewer(); return; }
