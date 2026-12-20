@@ -338,6 +338,20 @@ html[data-theme="light"] .follows-you{background:rgba(0,0,0,.05);border-color:rg
 .msg-react-picker button.mine{background:linear-gradient(90deg,rgba(232,54,79,.85),rgba(123,47,247,.85));box-shadow:var(--glow)}
 html[data-theme="light"] .msg-react-pill,html[data-theme="light"] .msg-react-add{background:rgba(0,0,0,.05);border-color:rgba(0,0,0,.1)}
 html[data-theme="light"] .msg-react-picker{border-color:rgba(0,0,0,.1)}
+/* ---------- Quote reposts 🔁 ---------- */
+.quote-card{display:block;width:100%;text-align:left;margin-top:12px;padding:13px 15px;border-radius:16px;background:rgba(255,255,255,.04);border:1px solid rgba(232,54,79,.35);color:var(--text)}
+.quote-card:active{transform:none;opacity:.8}
+.quote-tag{display:block;font-size:11px;font-weight:850;letter-spacing:.12em;text-transform:uppercase;color:#ff8fa3;margin-bottom:6px}
+.quote-who{font-weight:800;font-size:14.5px}
+.quote-who span{color:var(--muted);font-weight:650}
+.quote-text{display:block;margin-top:5px;font-size:14.5px;line-height:1.55;color:#d8d8e0;white-space:pre-wrap;word-break:break-word}
+.quote-open{display:block;margin-top:8px;font-size:12.5px;font-weight:750;color:#ff8fa3}
+.quote-banner{position:relative;margin:10px 0 2px;padding:12px 42px 12px 14px;border-radius:15px;background:linear-gradient(160deg,rgba(232,54,79,.16),rgba(123,47,247,.16));border:1px solid rgba(232,54,79,.45)}
+.quote-banner .quote-text{margin-top:4px}
+.quote-cancel{position:absolute;top:6px;right:8px;font-size:19px;line-height:1;color:var(--muted);padding:6px}
+.post-actions{flex-wrap:wrap}
+html[data-theme="light"] .quote-card{background:rgba(0,0,0,.03)}
+html[data-theme="light"] .quote-text{color:#262633}
 </style>
 </head>
 <body>
@@ -566,7 +580,8 @@ var state = {
   shareBanner: "", pendingPostId: null, highlightPostId: null,
   viewProfile: null, viewPosts: [], viewLoading: false, viewError: "",
   viewCounts: { posts: 0, followers: 0, following: 0 },
-  viewFollowing: false, viewFollowsMe: false, viewReturn: null
+  viewFollowing: false, viewFollowsMe: false, viewReturn: null,
+  quotePost: null
 };
 var feedChannel = null, msgChannel = null, badgeSeq = 0;
 
@@ -687,9 +702,53 @@ function parsePoll(body){
   if (opts.some(function(x){ return !x || x.length > 60; })) return null;
   return { question: String(body).slice(0, m.index).trim(), options: opts };
 }
+/* ---------- Quote reposts 🔁 ----------
+   Reposting creates a real new post whose body ends with a hidden
+   marker [[LINKUP_QUOTE:id|username|name|text|img]] (fields URI-
+   encoded, text is a snapshot of the original so the quoted card
+   renders everywhere with no extra fetch). The reposter's own
+   comment is the visible text above the card. No schema change. */
+function parseQuote(body){
+  var m = String(body || "").match(/\n?\[\[LINKUP_QUOTE:([^\]]+)\]\]\s*$/);
+  if (!m) return null;
+  var parts = m[1].split("|");
+  if (parts.length !== 5) return null;
+  var id = parts[0];
+  if (!/^[A-Za-z0-9-]{8,64}$/.test(id)) return null;
+  var username, name, text;
+  try {
+    username = decodeURIComponent(parts[1]); name = decodeURIComponent(parts[2]);
+    text = decodeURIComponent(parts[3]);
+  } catch(e){ return null; }
+  if (!username || username.length > 40 || name.length > 80 || text.length > 420) return null;
+  return { text: String(body).slice(0, m.index).trim(), origId: id,
+    username: username, name: name || username, origText: text,
+    hasImage: parts[4] === "1" };
+}
+function quoteMarker(post){
+  var a = post.author || {};
+  var text = cleanBody(post.body);
+  if (text === "📷") text = "";
+  if (text.length > 400) text = text.slice(0, 400) + "…";
+  return "[[LINKUP_QUOTE:" + post.id + "|"
+    + encodeURIComponent(a.username || "someone") + "|"
+    + encodeURIComponent(a.display_name || a.username || "Someone") + "|"
+    + encodeURIComponent(text) + "|" + (postImageUrl(post) ? "1" : "0") + "]]";
+}
+function quoteCardHtml(q, openable){
+  var inner = '<span class="quote-tag">🔁 Quoted post</span>'
+    + '<span class="quote-who">'+esc(q.name)+' <span>@'+esc(q.username)+'</span></span>'
+    + '<span class="quote-text">'+esc(q.origText || (q.hasImage ? "📷 Picture post" : ""))+'</span>'
+    + (openable ? '<span class="quote-open">Tap to open the original ›</span>' : '');
+  return openable
+    ? '<button class="quote-card" data-action="quote-open" data-id="'+esc(q.origId)+'" aria-label="Open quoted post by @'+esc(q.username)+'">'+inner+'</button>'
+    : '<div class="quote-card">'+inner+'</div>';
+}
 function cleanBody(body){
   var story = parseStory(body);
   var text = story ? story.text : String(body || "");
+  var quote = parseQuote(text);
+  if (quote) text = quote.text;
   var poll = parsePoll(text);
   return poll ? poll.question : text;
 }
@@ -1411,10 +1470,12 @@ function postHtml(post, rank){
     + ((cleanBody(post.body) && !(img && post.body === "📷")) ? '<p class="post-body">'+richText(cleanBody(post.body))+'</p>' : '')
     + (img ? '<img class="post-img" src="'+esc(img)+'" alt="Post picture" loading="lazy">' : '')
     + pollHtml(post)
+    + (parseQuote(post.body) ? quoteCardHtml(parseQuote(post.body), true) : '')
     + reactionsHtml(post)
     + '<div class="post-actions">'
     + '<button class="'+(post.liked_by_me?"liked":"")+'" data-action="like" data-id="'+post.id+'">'+(post.liked_by_me?"♥":"♡")+' '+post.like_count+'</button>'
     + '<button data-action="comments" data-id="'+post.id+'">💬 '+post.comment_count+'</button>'
+    + '<button class="repost-btn" data-action="quote-repost" data-id="'+post.id+'" aria-label="Repost this post with your comment">🔁 Repost</button>'
     + '<button class="share-btn" data-action="share-post" data-id="'+post.id+'" aria-label="Share this post">🔗 Share</button>'
     + '<button class="save-btn'+(saved?" saved":"")+'" data-action="save-toggle" data-id="'+post.id+'" aria-label="'+(saved?"Remove from saved posts":"Save this post")+'">'+(saved?"🔖 Saved ✓":"🔖 Save")+'</button>'
     + '</div>';
@@ -1487,6 +1548,10 @@ function feedHtml(){
     + '<div class="composer"><textarea id="composer" placeholder="What\'s happening, '+displayName(state.me)+'?" maxlength="2000">'+esc(state.composerText)+'</textarea>'
     + (state.composerImage ? '<div class="composer-preview"><img src="'+esc(state.composerImage)+'" alt="Picture to post">'
         + '<button class="preview-remove" data-action="remove-post-image" aria-label="Remove picture">×</button></div>' : '')
+    + (state.quotePost ? '<div class="quote-banner"><span class="quote-tag">🔁 Reposting — add your take above (optional), then tap Post</span>'
+        + '<span class="quote-who">'+esc(state.quotePost.name)+' <span>@'+esc(state.quotePost.username)+'</span></span>'
+        + '<span class="quote-text">'+esc(state.quotePost.origText || (state.quotePost.hasImage ? "📷 Picture post" : ""))+'</span>'
+        + '<button class="quote-cancel" data-action="quote-cancel" aria-label="Cancel repost">✕</button></div>' : '')
     + (state.pollOpen ? '<div class="poll-editor"><span class="poll-tag">📊 Poll — your post text is the question</span>'
         + state.pollOptions.map(function(opt, i){
             return '<input id="poll-opt-'+i+'" placeholder="Option '+(i+1)+(i < 2 ? "" : " (optional)")+'" maxlength="60" value="'+esc(opt)+'">';
@@ -1564,7 +1629,9 @@ async function loadNotifications(){
     sb.from("messages").select("id,body").eq("sender_id", state.me.id)
       .order("created_at", { ascending: false }).limit(100),
     sb.from("messages").select("sender_id,body,created_at").neq("sender_id", state.me.id)
-      .ilike("body", "LINKUP_MSG_REACT").order("created_at", { ascending: false }).limit(50)];
+      .ilike("body", "LINKUP_MSG_REACT").order("created_at", { ascending: false }).limit(50),
+    sb.from("posts").select("id,author_id,body,created_at").neq("author_id", state.me.id)
+      .ilike("body", "LINKUP_QUOTE").order("created_at", { ascending: false }).limit(50)];
   if (ids.length){
     jobs.push(sb.from("post_likes").select("post_id,user_id,created_at").in("post_id", ids)
       .neq("user_id", state.me.id).order("created_at", { ascending: false }).limit(30));
@@ -1572,8 +1639,8 @@ async function loadNotifications(){
       .neq("author_id", state.me.id).order("created_at", { ascending: false }).limit(30));
   }
   var res = await Promise.all(jobs);
-  var follows = res[0].data || [], likes = ids.length ? (res[3].data || []) : [],
-      comments = ids.length ? (res[4].data || []) : [];
+  var follows = res[0].data || [], likes = ids.length ? (res[4].data || []) : [],
+      comments = ids.length ? (res[5].data || []) : [];
   var myMsgs = {};
   (res[1].data || []).forEach(function(r){ if (!msgReaction(r.body)) myMsgs[r.id] = r.body; });
   var msgReacts = [], seenReact = {};
@@ -1589,6 +1656,12 @@ async function loadNotifications(){
   likes.forEach(function(r){ actorIds[r.user_id] = 1; });
   comments.forEach(function(r){ actorIds[r.author_id] = 1; });
   msgReacts.forEach(function(r){ actorIds[r.sender_id] = 1; });
+  /* jobs order: follows, myMsgs, msgReacts, quotes, [likes, comments] */
+  var quoteReposts = (res[3] || {}).data || [];
+  quoteReposts = quoteReposts.filter(function(r){
+    var q = parseQuote(r.body); return q && (q.origId in myPosts);
+  });
+  quoteReposts.forEach(function(r){ actorIds[r.author_id] = 1; });
   var actors = {};
   var actorList = Object.keys(actorIds);
   if (actorList.length){
@@ -1609,6 +1682,8 @@ async function loadNotifications(){
       at: r.created_at, postId: r.post_id, text: myStories[r.post_id] ? "commented on your story" : "commented on your post", snippet: snippet(r.body) }); });
   follows.forEach(function(r){ if (actors[r.follower_id]) events.push({ kind: "follow", icon: "👥", actor: actors[r.follower_id],
     at: r.created_at, postId: null, text: "started following you", snippet: "" }); });
+  quoteReposts.forEach(function(r){ if (actors[r.author_id]) events.push({ kind: "comment", icon: "🔁", actor: actors[r.author_id],
+    at: r.created_at, postId: r.id, text: "reposted your post", snippet: snippet(cleanBody(r.body) || myPosts[parseQuote(r.body).origId]) }); });
   msgReacts.forEach(function(r){ if (actors[r.sender_id]) events.push({ kind: "msgreact", icon: reactionEmoji(r.rid),
     actor: actors[r.sender_id], at: r.at, postId: null,
     text: "reacted " + reactionEmoji(r.rid) + " to your message", snippet: snippet(r.snippet) }); });
@@ -1626,7 +1701,7 @@ function alertsHtml(){
   var h = '<div class="topbar"><button class="back-btn" data-action="back-feed">‹ Feed</button><h1>Notifications</h1><span></span></div>';
   if (state.notifError) h += '<p class="note">' + esc(state.notifError) + '</p>';
   if (state.notifLoading && !state.notifications.length) h += '<p class="empty loading-state">Loading notifications…</p>';
-  else if (!state.notifications.length) h += '<p class="empty">Nothing yet 🔔<br>When someone likes, reacts to or comments on your post, story or message, or follows you, it shows up here.</p>';
+  else if (!state.notifications.length) h += '<p class="empty">Nothing yet 🔔<br>When someone likes, reacts to, comments on or reposts your post, story or message, or follows you, it shows up here.</p>';
   h += state.notifications.map(function(e){
     var isNew = !state.notifSeenBefore || new Date(e.at) > new Date(state.notifSeenBefore);
     return '<button class="notif-row" data-action="notif-open" data-kind="'+e.kind+'" data-id="'+(e.postId || e.actor.id)+'">'
@@ -1850,10 +1925,36 @@ async function loadSavedPosts(){
 function openSaved(){
   state.tab = "saved"; state.activeConv = null; render(); loadSavedPosts();
 }
+function startQuoteRepost(id){
+  var post = null;
+  [state.posts, state.savedPosts, state.explorePosts, state.viewPosts].forEach(function(list){
+    if (!post) post = list.find(function(x){ return String(x.id) === String(id); }) || null;
+  });
+  if (!post || String(id).indexOf("local-") === 0){
+    state.composerHint = "That post is not on the server yet, so it cannot be reposted. Post it first 🙏";
+    state.tab = "feed"; render(); return;
+  }
+  var a = post.author || {};
+  var text = cleanBody(post.body); if (text === "📷") text = "";
+  state.quotePost = { origId: String(post.id), username: a.username || "someone",
+    name: a.display_name || a.username || "Someone",
+    origText: text.length > 400 ? text.slice(0, 400) + "…" : text,
+    hasImage: !!postImageUrl(post), marker: quoteMarker(post) };
+  state.viewProfile = null; state.activeConv = null; state.tab = "feed";
+  state.composerHint = "";
+  render();
+  window.scrollTo(0, 0);
+  var ta = document.getElementById("composer"); if (ta) ta.focus();
+}
 async function createPost(){
   var body = (val("composer") || state.composerText || "").trim(), image = state.composerImage;
   if (state.composerBusy) return;
-  if (parseStory(body)) body = body + "\u200b"; /* typed story marker stays plain text */
+  if (parseStory(body) || parseQuote(body)) body = body + "\u200b"; /* typed markers stay plain text */
+  if (state.quotePost && state.pollOpen){
+    state.composerText = body;
+    state.composerHint = "A repost cannot also be a poll — remove the poll (✕ Remove poll) or cancel the repost (✕), then tap Post.";
+    render(); return;
+  }
   if (state.pollOpen){
     var opts = state.pollOptions.map(function(x){ return String(x || "").trim(); }).filter(Boolean);
     var seenOpt = {}, dup = false;
@@ -1871,7 +1972,7 @@ async function createPost(){
       render(); return;
     }
   }
-  if (!body && !image){
+  if (!body && !image && !state.quotePost){
     state.composerHint = "Write something first, or tap 📷 Picture to add a picture — then tap Post.";
     render();
     var ta = document.getElementById("composer"); if (ta) ta.focus();
@@ -1879,7 +1980,10 @@ async function createPost(){
   }
   state.composerText = body; state.composerHint = "";
   state.composerBusy = true; render();
-  var row = { author_id: state.me.id, body: body || "📷" };
+  var sendBody = state.quotePost
+    ? (body ? body + "\n" : "") + state.quotePost.marker
+    : body;
+  var row = { author_id: state.me.id, body: sendBody || "📷" };
   var res;
   try {
     res = image
@@ -1896,7 +2000,7 @@ async function createPost(){
     state.composerHint = "Post did not go through (" + res.error.message + "). Your text and picture are still here — check connection and tap Post again.";
     render(); return;
   }
-  state.composerText = ""; state.composerImage = null; state.feedError = "";
+  state.composerText = ""; state.composerImage = null; state.feedError = ""; state.quotePost = null;
   state.pollOpen = false; state.pollOptions = ["", ""];
   await loadFeed(); render();
 }
@@ -2668,6 +2772,12 @@ app.addEventListener("click", function(e){
   else if (action === "poll-vote") votePoll(id, Number(btn.getAttribute("data-opt")));
   else if (action === "react") reactToPost(id, btn.getAttribute("data-react"));
   else if (action === "share-post") sharePost(id);
+  else if (action === "quote-repost") startQuoteRepost(id);
+  else if (action === "quote-cancel"){ state.quotePost = null; state.composerText = val("composer") || state.composerText; render(); }
+  else if (action === "quote-open"){
+    state.pendingPostId = id; state.viewProfile = null; state.tab = "feed"; render();
+    maybeOpenSharedPost();
+  }
   else if (action === "dismiss-share-banner"){ state.shareBanner = ""; render(); }
   else if (action === "like") toggleLike(id);
   else if (action === "comments") showComments(id);
