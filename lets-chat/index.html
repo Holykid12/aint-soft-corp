@@ -417,6 +417,12 @@ html[data-theme="light"] .quote-text{color:#262633}
 .edit-save-btn:disabled{opacity:.45;box-shadow:none}
 .edit-cancel-btn{background:rgba(255,255,255,.06);color:var(--muted)}
 html[data-theme="light"] .edit-post-box{background:rgba(0,0,0,.03)}
+/* ---------- Edit / delete your own messages ✏️🗑️ ---------- */
+.msg-react-add.armed{background:linear-gradient(90deg,rgba(232,54,79,.9),rgba(180,20,50,.9));color:#fff;border-color:transparent}
+.msg-react-add:disabled{opacity:.5}
+.msg-edit-box{width:min(330px,84vw);text-align:left;margin-top:8px}
+.msg-edit-box textarea{min-height:64px}
+.msg-note{text-align:center;color:#7ee2a8;font-size:13px;font-weight:700;padding:0 14px 8px;margin:0}
 html[data-theme="light"] .post-actions .own-btn{border-color:rgba(0,0,0,.18)}
 /* ---------- Pin a post to your profile 📌 ---------- */
 .pinned-badge{display:inline-block;background:rgba(232,54,79,.14);border:1px solid rgba(232,54,79,.5);color:#ff8fa3;font-size:11.5px;font-weight:850;border-radius:999px;padding:3px 9px;margin:0 8px 10px 0}
@@ -629,7 +635,7 @@ setInterval(function(){
       .then(function(res){
         if (res.data && state.activeConv){
           var sig = function(rows){ return rows.map(function(m){ return m.id + ":" + m.body; }).join("|"); };
-          if (sig(res.data) !== sig(state.messages)){ state.messages = res.data; render(); loadMsgImages(); loadMsgVoices(); }
+          if (sig(res.data) !== sig(state.messages)){ state.messages = res.data; renderKeepMsgFocus(); loadMsgImages(); loadMsgVoices(); }
         }
       });
   } else if (state.tab === "feed"){
@@ -652,6 +658,8 @@ var state = {
   msgImages: {}, msgImagesLoading: {}, msgImagePostId: null,
   msgVoice: null, msgVoiceDur: 0, msgVoicePostId: null, voiceRecording: false, voiceRecSecs: 0,
   msgVoices: {}, msgVoicesLoading: {}, typingFrom: null,
+  editMsgId: null, editMsgText: "", editMsgBusy: false, editMsgError: "",
+  deleteMsgArmId: null, deleteMsgBusyId: null, msgNote: "",
   counts: { posts: 0, followers: 0, following: 0 },
   editing: false, profileSaved: false, editError: "",
   composerImage: null, composerBusy: false, composerText: "", composerHint: "", avatarBusy: false, avatarError: "",
@@ -2927,7 +2935,7 @@ function conversationHtml(){
     + '<div class="messages" id="messages">';
   var visible = state.messages.filter(function(m){ return !msgReaction(m.body); });
   if (!visible.length) h += '<p class="empty">No messages yet. Say hello 👋<br>Tap 📷 to send a picture, or 🎙️ for a voice note.</p>';
-  else h += '<p class="note" style="text-align:center;padding:0 10px 4px">📷 picture · 🎙️ voice note · 😊 React or ↩️ Reply under any message · tap a quote to jump to it</p>';
+  else h += '<p class="note" style="text-align:center;padding:0 10px 4px">📷 picture · 🎙️ voice note · 😊 React or ↩️ Reply under any message · your own messages can be ✏️ edited or 🗑️ deleted</p>';
   h += visible.map(function(m){
     var mine = m.sender_id === state.me.id;
     var reply = msgReply(m.body);
@@ -2950,18 +2958,19 @@ function conversationHtml(){
           : '<span class="msg-caption">'+(pic.postId in state.msgImages
               ? "📷 Picture unavailable" : "📷 Loading picture…")+'</span>')
         + (pic.caption ? '<span class="msg-caption">'+esc(pic.caption)+'</span>' : '')
-      : esc(reply ? reply.rest : m.body);
+      : esc(stripMsgEdited(reply ? reply.rest : m.body).text);
     var quote = reply
       ? '<button class="msg-quote" data-action="msg-reply-jump" data-id="'+esc(reply.target)+'" aria-label="Jump to the original message from '+esc(reply.name)+'">'
         + '<span class="q-name">↩️ '+esc(reply.name)+'</span><span class="q-text">'+esc(reply.snippet)+'</span></button>'
       : '';
     return '<div class="msg-wrap '+(mine?"me":"them")+'" id="msg-'+esc(m.id)+'"><div class="bubble '+(mine?"me":"them")+(pic?" has-img":"")+'">'+quote+inner
-      + '<span class="t">'+clockTime(m.created_at)+(mine?" ✓✓":"")+'</span></div>'
-      + msgReactHtml(m) + '</div>';
+      + '<span class="t">'+clockTime(m.created_at)+(isEditedMsg(m.body) ? " · edited ✏️" : "")+(mine?" ✓✓":"")+'</span></div>'
+      + msgReactHtml(m) + msgEditHtml(m) + '</div>';
   }).join("");
   h += typingHtml();
   h += '</div>';
   if (state.chatsError) h += '<p class="note">' + esc(state.chatsError) + '</p>';
+  if (state.msgNote) h += '<p class="msg-note">' + esc(state.msgNote) + '</p>';
   if (state.msgImage){
     h += '<div class="msg-img-preview"><img src="'+esc(state.msgImage)+'" alt="Picture ready to send">'
       + '<span class="grow"><b>Picture ready 📷</b><br>Add a caption below if you like, then tap ➤ to send.</span>'
@@ -3030,11 +3039,13 @@ function clearTypingFrom(){
   if (state.typingFrom){ state.typingFrom = null; renderKeepMsgFocus(); }
 }
 function renderKeepMsgFocus(){
-  var wasTyping = document.activeElement && document.activeElement.id === "msg-input";
+  var activeId = document.activeElement && document.activeElement.id;
   var draft = document.getElementById("msg-input");
   if (draft) state.msgDraft = draft.value;
+  var editBox = document.getElementById("edit-msg-input");
+  if (editBox) state.editMsgText = editBox.value;
   render();
-  if (wasTyping) refocus("msg-input");
+  if (activeId === "msg-input" || activeId === "edit-msg-input") refocus(activeId);
 }
 function onTypingBroadcast(convId, payload){
   if (!payload || !state.me || payload.user_id === state.me.id) return;
@@ -3056,6 +3067,7 @@ function typingHtml(){
 }
 async function openConversation(conv){
   state.activeConv = conv; state.chatsError = ""; state.msgDraft = ""; state.msgReactPicker = null; state.msgReplyTo = null;
+  state.editMsgId = null; state.editMsgText = ""; state.editMsgError = ""; state.deleteMsgArmId = null; state.msgNote = "";
   state.msgImage = null; state.msgImagePostId = null; state.msgImageView = null;
   cancelVoiceRecording(); state.msgVoice = null; state.msgVoicePostId = null; state.msgVoiceDur = 0;
   state.typingFrom = null; typingActive = false;
@@ -3076,7 +3088,7 @@ async function openConversation(conv){
             state.typingFrom = null;
             if (typingTimer){ clearTimeout(typingTimer); typingTimer = null; }
           }
-          if (state.activeConv && state.activeConv.id === conv.id){ render(); loadMsgImages(); loadMsgVoices(); }
+          if (state.activeConv && state.activeConv.id === conv.id){ renderKeepMsgFocus(); loadMsgImages(); loadMsgVoices(); }
         }
       })
     .on("broadcast", { event: "typing" }, function(payload){ onTypingBroadcast(conv.id, payload); })
@@ -3111,6 +3123,154 @@ async function openWith(otherId){
    replies work with pictures and voice notes too. The chat list
    and notifications show "↩️ …", never the marker, and typing
    the marker yourself sends it as a normal message. */
+/* ---------- Edit / delete your own messages ✏️🗑️ ----------
+   Your own messages carry ✏️ Edit and 🗑️ Delete underneath.
+   Edit rewrites the message row for everyone (author-scoped
+   PATCH, reply quote / picture / voice note preserved, caption
+   editable) and stamps a hidden [[LINKUP_MSG_EDITED]] suffix so
+   it shows "· edited ✏️"; the marker never displays and typing
+   one yourself stays plain text. Delete needs a confirming
+   second tap, then the row is gone for everyone (replies that
+   quoted it keep their snapshot). A save/delete that the
+   database does not confirm is reported plainly, never faked.
+   Device-local chats edit/delete on the device. */
+var MSG_EDITED_SUFFIX = "\n[[LINKUP_MSG_EDITED]]";
+function stripMsgEdited(body){
+  var t = String(body || "");
+  if (t.slice(-MSG_EDITED_SUFFIX.length) === MSG_EDITED_SUFFIX)
+    return { edited: true, text: t.slice(0, -MSG_EDITED_SUFFIX.length) };
+  return { edited: false, text: t };
+}
+function isEditedMsg(body){ return stripMsgEdited(body).edited; }
+function editableMsgText(m){
+  var pic = msgImage(m.body); if (pic) return pic.caption;
+  var voice = msgVoice(m.body); if (voice) return voice.caption;
+  var reply = msgReply(m.body);
+  return stripMsgEdited(reply ? reply.rest : m.body).text;
+}
+function rebuildEditedMsgBody(m, text){
+  var reply = msgReply(m.body);
+  var prefix = reply ? msgReplyPrefix({ id: reply.target, name: reply.name, snippet: reply.snippet }) : "";
+  var pic = msgImage(m.body), voice = pic ? null : msgVoice(m.body), core;
+  if (pic) core = pic.postId
+    ? "[[LINKUP_MSG_IMG:" + pic.postId + "|" + encodeURIComponent(text) + "]]"
+    : "[[LINKUP_MSG_IMG:" + encodeURIComponent(text) + "|" + pic.url + "]]";
+  else if (voice) core = voice.postId
+    ? "[[LINKUP_MSG_VOICE:" + voice.postId + "|" + voice.dur + "|" + encodeURIComponent(text) + "]]"
+    : "[[LINKUP_MSG_VOICE:" + voice.dur + "|" + encodeURIComponent(text) + "|" + voice.url + "]]";
+  else {
+    core = text;
+    if (msgReply(core)) core = "\u200b" + core;
+    else if (msgReaction(core) || msgImage(core) || msgVoice(core) || isEditedMsg(core)) core += "\u200b";
+  }
+  return prefix + core + MSG_EDITED_SUFFIX;
+}
+function msgEditHtml(m){
+  if (state.editMsgId !== String(m.id)) return "";
+  var pic = msgImage(m.body), voice = pic ? null : msgVoice(m.body);
+  return '<div class="edit-post-box msg-edit-box"><textarea id="edit-msg-input" maxlength="4000" aria-label="'
+    + (pic || voice ? "Edit your caption" : "Edit your message") + '">' + esc(state.editMsgText) + '</textarea>'
+    + (pic ? '<p class="edit-post-note">📷 You are editing the caption — the picture stays.</p>' : "")
+    + (voice ? '<p class="edit-post-note">🎙️ You are editing the caption — the voice note stays.</p>' : "")
+    + (msgReply(m.body) ? '<p class="edit-post-note">↩️ The quoted message above stays.</p>' : "")
+    + (state.editMsgError ? '<p class="edit-post-error">' + esc(state.editMsgError) + '</p>' : "")
+    + '<div class="edit-post-row"><button class="edit-cancel-btn" data-action="msg-edit-cancel">Cancel</button>'
+    + '<button class="edit-save-btn" data-action="msg-edit-save" data-id="' + esc(m.id) + '"'
+    + (state.editMsgBusy ? " disabled" : "") + '>' + (state.editMsgBusy ? "Saving…" : "Save ✓") + '</button></div></div>';
+}
+function startEditMsg(id){
+  var m = state.messages.find(function(x){ return String(x.id) === String(id); });
+  if (!m || m.sender_id !== state.me.id || msgReaction(m.body)) return;
+  state.msgDraft = val("msg-input") || state.msgDraft;
+  state.editMsgId = String(id); state.editMsgText = editableMsgText(m);
+  state.editMsgError = ""; state.deleteMsgArmId = null; state.msgReactPicker = null; state.msgNote = "";
+  render();
+  var ta = document.getElementById("edit-msg-input");
+  if (ta){ ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
+}
+function cancelEditMsg(){
+  state.editMsgId = null; state.editMsgText = ""; state.editMsgError = "";
+  render();
+}
+async function saveEditMsg(id){
+  if (state.editMsgBusy) return;
+  var m = state.messages.find(function(x){ return String(x.id) === String(id); });
+  if (!m || m.sender_id !== state.me.id) return;
+  var text = (val("edit-msg-input") || state.editMsgText || "").trim();
+  state.editMsgText = text;
+  var pic = msgImage(m.body), voice = pic ? null : msgVoice(m.body);
+  if (!text && !pic && !voice){
+    state.editMsgError = "A message cannot be empty — write something, or cancel (🗑️ Delete removes it).";
+    render(); return;
+  }
+  if ((pic || voice) && text.length > 500){
+    state.editMsgError = "That caption is too long (500 characters max) — shorten it and tap Save again.";
+    render(); return;
+  }
+  var newBody = rebuildEditedMsgBody(m, text);
+  if (!state.activeConv.local_only && newBody.length > 4000){
+    state.editMsgError = "That edit is too long (4,000 characters max with the quote) — shorten it and tap Save again.";
+    render(); return;
+  }
+  if (state.activeConv.local_only){
+    m.body = newBody;
+    state.activeConv.local_messages = state.messages;
+    state.editMsgId = null; state.editMsgText = ""; state.editMsgError = "";
+    state.msgNote = "Message updated ✓ It now shows “edited ✏️”.";
+    render(); return;
+  }
+  state.editMsgBusy = true; state.editMsgError = ""; render();
+  var res = await sb.from("messages").update({ body: newBody })
+    .eq("id", id).eq("sender_id", state.me.id).select().single();
+  state.editMsgBusy = false;
+  if (res.error || !res.data){
+    state.editMsgError = "Edit did not save"
+      + (res.error && res.error.message ? " (" + res.error.message + ")" : "")
+      + " — your text is still here, check your connection and tap Save again.";
+    render(); return;
+  }
+  var fresh = state.messages.find(function(x){ return String(x.id) === String(id); });
+  if (fresh) fresh.body = newBody;
+  state.editMsgId = null; state.editMsgText = "";
+  state.msgNote = "Message updated ✓ It now shows “edited ✏️”.";
+  render();
+}
+async function deleteOwnMsg(id){
+  if (state.deleteMsgBusyId) return;
+  var m = state.messages.find(function(x){ return String(x.id) === String(id); });
+  if (!m || m.sender_id !== state.me.id || msgReaction(m.body)) return;
+  if (state.deleteMsgArmId !== String(id)){
+    state.msgDraft = val("msg-input") || state.msgDraft;
+    state.deleteMsgArmId = String(id); state.msgNote = ""; state.msgReactPicker = null;
+    render(); return;
+  }
+  state.deleteMsgArmId = null;
+  if (state.msgReplyTo && state.msgReplyTo.id === String(id)) state.msgReplyTo = null;
+  if (state.editMsgId === String(id)){ state.editMsgId = null; state.editMsgText = ""; }
+  if (state.activeConv.local_only){
+    state.messages = state.messages.filter(function(x){
+      var r = msgReaction(x.body);
+      return String(x.id) !== String(id) && !(r && String(r.target) === String(id));
+    });
+    state.activeConv.local_messages = state.messages;
+    state.msgNote = "Message deleted 🗑️";
+    render(); return;
+  }
+  state.deleteMsgBusyId = String(id); render();
+  var res = await sb.from("messages").delete()
+    .eq("id", id).eq("sender_id", state.me.id).select();
+  state.deleteMsgBusyId = null;
+  if (res.error || !res.data || !res.data.length){
+    state.msgNote = "";
+    state.chatsError = "Could not delete that message"
+      + (res.error && res.error.message ? " (" + res.error.message + ")" : "")
+      + " — it is still in the chat. Try again.";
+    render(); return;
+  }
+  state.messages = state.messages.filter(function(x){ return String(x.id) !== String(id); });
+  state.chatsError = ""; state.msgNote = "Message deleted for everyone 🗑️";
+  render();
+}
 function msgReply(body){
   var text = String(body || "");
   var m = text.match(/^\[\[LINKUP_MSG_REPLY:([A-Za-z0-9-]{1,80})\|([^|\]]*)\|([^\]]*)\]\]\n([\s\S]+)$/);
@@ -3154,6 +3314,7 @@ function jumpToMessage(id){
 function msgImage(body){
   var text = String(body || "");
   var r = msgReply(text); if (r) text = r.rest;
+  text = stripMsgEdited(text).text;
   var m = text.match(/^\[\[LINKUP_MSG_IMG:([A-Za-z0-9-]{8,64})\|([^\]]*)\]\]$/);
   if (m){
     var caption;
@@ -3175,7 +3336,7 @@ function msgPreview(body){
   if (pic) return (reply ? "↩️ " : "") + "📷 Picture" + (pic.caption ? ": " + pic.caption : "");
   var voice = msgVoice(body);
   if (voice) return (reply ? "↩️ " : "") + "🎙️ Voice note · " + voiceDurLabel(voice.dur) + (voice.caption ? ": " + voice.caption : "");
-  return (reply ? "↩️ " : "") + String(reply ? reply.rest : (body || ""));
+  return (reply ? "↩️ " : "") + stripMsgEdited(reply ? reply.rest : (body || "")).text;
 }
 /* Fetch picture URLs for any picture messages not cached yet. */
 async function loadMsgImages(){
@@ -3223,6 +3384,7 @@ function safeAudioUrl(u){
 function msgVoice(body){
   var text = String(body || "");
   var r = msgReply(text); if (r) text = r.rest;
+  text = stripMsgEdited(text).text;
   var m = text.match(/^\[\[LINKUP_MSG_VOICE:([A-Za-z0-9-]{8,64})\|(\d{1,3})\|([^\]]*)\]\]$/);
   if (m){
     var caption, dur = Number(m[2]);
@@ -3413,7 +3575,7 @@ async function sendMessage(){
     body = "[[LINKUP_MSG_IMG:" + state.msgImagePostId + "|" + encodeURIComponent(caption) + "]]";
   } else if (msgReply(body)){
     body = "\u200b" + body; /* typed reply marker stays a normal message */
-  } else if (msgReaction(body) || msgImage(body) || msgVoice(body)){
+  } else if (msgReaction(body) || msgImage(body) || msgVoice(body) || isEditedMsg(body)){
     body += "\u200b"; /* typed marker stays a normal message */
   }
   if (state.msgReplyTo) body = msgReplyPrefix(state.msgReplyTo) + body;
@@ -3491,7 +3653,17 @@ function msgReactHtml(m){
   h += '<button class="msg-react-add" data-action="msg-reply" data-id="'+m.id
     +'" aria-label="Reply to this message">↩️ Reply</button>';
   h += '<button class="msg-react-add" data-action="msg-react-picker" data-id="'+m.id
-    +'" aria-expanded="'+(state.msgReactPicker === String(m.id))+'" aria-label="React to this message">😊 React</button></div>';
+    +'" aria-expanded="'+(state.msgReactPicker === String(m.id))+'" aria-label="React to this message">😊 React</button>';
+  if (m.sender_id === state.me.id){
+    var armed = state.deleteMsgArmId === String(m.id);
+    var deleting = state.deleteMsgBusyId === String(m.id);
+    h += '<button class="msg-react-add" data-action="msg-edit" data-id="'+m.id
+      +'" aria-label="Edit your message">✏️ Edit</button>'
+      + '<button class="msg-react-add'+(armed ? " armed" : "")+'" data-action="msg-delete" data-id="'+m.id
+      +'" aria-label="'+(armed ? "Tap again to delete your message for everyone" : "Delete your message")+'"'
+      +(deleting ? " disabled" : "")+'>'+(deleting ? "Deleting…" : armed ? "🗑️ Delete? Tap again" : "🗑️ Delete")+'</button>';
+  }
+  h += '</div>';
   if (state.msgReactPicker === String(m.id)){
     h += '<div class="msg-react-picker" role="group" aria-label="Pick a reaction">'
       + REACTIONS.map(function(x){
@@ -3781,7 +3953,7 @@ app.addEventListener("click", function(e){
     var conv = state.conversations.find(function(c){ return c.id === id; });
     if (conv) openConversation(conv);
   }
-  else if (action === "back-chats"){ stopTypingSignal(); state.typingFrom = null; cancelVoiceRecording(); state.activeConv = null; state.msgDraft = ""; state.msgReactPicker = null; state.msgReplyTo = null; state.msgImage = null; state.msgImagePostId = null; state.msgImageView = null; state.msgVoice = null; state.msgVoicePostId = null; state.msgVoiceDur = 0; render(); loadConversations().then(render); }
+  else if (action === "back-chats"){ stopTypingSignal(); state.typingFrom = null; cancelVoiceRecording(); state.activeConv = null; state.msgDraft = ""; state.msgReactPicker = null; state.msgReplyTo = null; state.msgImage = null; state.msgImagePostId = null; state.msgImageView = null; state.msgVoice = null; state.msgVoicePostId = null; state.msgVoiceDur = 0; state.editMsgId = null; state.deleteMsgArmId = null; state.msgNote = ""; render(); loadConversations().then(render); }
   else if (action === "msg-voice-start") startVoiceRecording();
   else if (action === "msg-voice-stop") stopVoiceRecording();
   else if (action === "msg-voice-cancel"){ cancelVoiceRecording(); render(); }
@@ -3826,6 +3998,10 @@ app.addEventListener("click", function(e){
     var rf = document.getElementById("msg-input"); if (rf) rf.focus();
   }
   else if (action === "msg-reply-jump") jumpToMessage(id);
+  else if (action === "msg-edit") startEditMsg(id);
+  else if (action === "msg-edit-cancel") cancelEditMsg();
+  else if (action === "msg-edit-save") saveEditMsg(id);
+  else if (action === "msg-delete") deleteOwnMsg(id);
   else if (action === "edit-profile"){ state.editing = true; state.profileSaved = false; render(); }
   else if (action === "cancel-edit"){ state.editing = false; render(); }
   else if (action === "save-profile") saveProfile();
@@ -3833,6 +4009,7 @@ app.addEventListener("click", function(e){
 app.addEventListener("input", function(e){
   if (e.target.id === "msg-input"){ state.msgDraft = e.target.value; noteTypingInput(e.target.value); }
   if (e.target.id === "edit-post-input") state.editPostText = e.target.value;
+  if (e.target.id === "edit-msg-input") state.editMsgText = e.target.value;
   if (e.target.id === "f-username") state.authForm.username = e.target.value;
   if (e.target.id === "f-email") state.authForm.email = e.target.value;
   if (e.target.id === "composer"){
