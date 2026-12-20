@@ -115,6 +115,13 @@ input,textarea{font:inherit;color:var(--text);min-height:36px}
 .bubble{max-width:78%;padding:12px 16px;border-radius:22px;font-size:15.5px;line-height:1.5;word-break:break-word;white-space:pre-wrap;box-shadow:0 6px 18px rgba(0,0,0,.3);animation:rise .3s ease both}
 .bubble.me{align-self:flex-end;background:linear-gradient(135deg,#8b3dff,#5b21b6);color:#fff;border-bottom-right-radius:7px}
 .bubble.them{align-self:flex-start;background:linear-gradient(135deg,#c81e3a,#f0435f);color:#fff;border-bottom-left-radius:7px}
+.typing-bubble{align-self:flex-start;display:flex;align-items:center;gap:5px;padding:14px 18px;border-radius:22px;border-bottom-left-radius:7px;background:linear-gradient(135deg,#c81e3a,#f0435f);box-shadow:0 6px 18px rgba(0,0,0,.3);animation:rise .3s ease both}
+.typing-bubble i{width:8px;height:8px;border-radius:50%;background:#fff;display:block;animation:typingBounce 1.2s ease-in-out infinite}
+.typing-bubble i:nth-child(2){animation-delay:.15s}
+.typing-bubble i:nth-child(3){animation-delay:.3s}
+@keyframes typingBounce{0%,60%,100%{transform:translateY(0);opacity:.55}30%{transform:translateY(-5px);opacity:1}}
+.typing-label{align-self:flex-start;font-size:12.5px;color:#ff8fa3;font-weight:700;margin-top:-3px;padding-left:6px}
+.conv-typing{color:#3ddc84!important;font-weight:750}
 .bubble .t{display:block;font-size:10.5px;opacity:.75;margin-top:5px;text-align:right}
 .msg-form{display:flex;gap:9px;padding:12px 14px calc(12px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));border-top:1px solid rgba(255,255,255,.08);background:rgba(8,8,13,.92);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
 .msg-form input{flex:1;min-width:0;background:rgba(23,23,31,.95);border:1px solid var(--line);border-radius:999px;padding:14px 19px;outline:none;font-size:15.5px;transition:border-color .2s ease,box-shadow .2s ease}
@@ -549,6 +556,13 @@ function rtConnect(){
   };
   rtSocket.onmessage = function(ev){
     var msg; try { msg = JSON.parse(ev.data); } catch(e){ return; }
+    if (msg.event === "broadcast" && msg.payload){
+      var bname = String(msg.topic || "").replace("realtime:", "");
+      var bch = rtChannels[bname];
+      if (bch) (bch.broadcastHandlers || []).forEach(function(h){
+        if (!h.event || h.event === msg.payload.event) h.cb(msg.payload.payload || {});
+      });
+    }
     if (msg.event === "postgres_changes" && msg.payload && msg.payload.data){
       var name = String(msg.topic || "").replace("realtime:", "");
       var ch = rtChannels[name];
@@ -578,8 +592,15 @@ function rtJoin(name){
 var sb = {
   from: function(table){ return new Query(table); },
   channel: function(name){
-    var ch = { name: name, handlers: [] };
-    ch.on = function(type, filter, cb){ ch.handlers.push({ filter: filter, cb: cb }); return ch; };
+    var ch = { name: name, handlers: [], broadcastHandlers: [] };
+    ch.on = function(type, filter, cb){
+      if (type === "broadcast") ch.broadcastHandlers.push({ event: filter && filter.event, cb: cb });
+      else ch.handlers.push({ filter: filter, cb: cb });
+      return ch;
+    };
+    ch.send = function(event, payload){
+      rtSend("realtime:" + name, "broadcast", { type: "broadcast", event: event, payload: payload });
+    };
     ch.subscribe = function(){ rtChannels[name] = ch; rtConnect(); if (rtSocket && rtSocket.readyState === 1) rtJoin(name); return ch; };
     return ch;
   },
@@ -622,7 +643,7 @@ var state = {
   msgImage: null, msgImageBusy: false, msgSending: false, msgImageView: null,
   msgImages: {}, msgImagesLoading: {}, msgImagePostId: null,
   msgVoice: null, msgVoiceDur: 0, msgVoicePostId: null, voiceRecording: false, voiceRecSecs: 0,
-  msgVoices: {}, msgVoicesLoading: {},
+  msgVoices: {}, msgVoicesLoading: {}, typingFrom: null,
   counts: { posts: 0, followers: 0, following: 0 },
   editing: false, profileSaved: false, editError: "",
   composerImage: null, composerBusy: false, composerText: "", composerHint: "", avatarBusy: false, avatarError: "",
@@ -2879,7 +2900,10 @@ function conversationHtml(){
     + (c.other && c.other.id
       ? '<button class="author-link" data-action="view-profile" data-id="'+c.other.id+'" aria-label="View @'+esc(c.other.username||"")+' profile">'+avatarHtml(c.other)
         + '<span class="grow"><span class="chat-name">'+displayName(c.other)+badge(c.other)+'</span>'
-        + '<span class="post-meta" style="display:block">@'+esc(c.other.username||"")+' · tap for profile</span></span></button>'
+        + (state.typingFrom
+            ? '<span class="post-meta conv-typing" style="display:block">typing…</span>'
+            : '<span class="post-meta" style="display:block">@'+esc(c.other.username||"")+' · tap for profile</span>')
+        + '</span></button>'
       : avatarHtml(c.other)+'<div><div class="chat-name">'+displayName(c.other)+badge(c.other)+'</div>'
         + '<div class="post-meta">@'+esc((c.other && c.other.username) || "")+'</div></div>')
     + '</div>'
@@ -2913,6 +2937,7 @@ function conversationHtml(){
       + '<span class="t">'+clockTime(m.created_at)+(mine?" ✓✓":"")+'</span></div>'
       + msgReactHtml(m) + '</div>';
   }).join("");
+  h += typingHtml();
   h += '</div>';
   if (state.chatsError) h += '<p class="note">' + esc(state.chatsError) + '</p>';
   if (state.msgImage){
@@ -2949,10 +2974,65 @@ function conversationHtml(){
   return h;
 }
 function scrollMessages(){ var el = document.getElementById("messages"); if (el) el.scrollTop = el.scrollHeight; }
+/* ---------- Typing indicators ⌨️💬 ----------
+   While you type in a real chat, a tiny realtime broadcast
+   (no message row, nothing stored) tells the other person;
+   they see animated dots + "typing…" in the header. Signals
+   expire after ~3.5s, stop on send / clear / leave, and are
+   throttled to one every 2s. Device-local chats get none —
+   there is nobody on the other end to signal. */
+var typingTimer = null, typingSentAt = 0, typingActive = false;
+function sendTyping(isTyping){
+  if (!msgChannel || !state.activeConv || state.activeConv.local_only || !state.me) return;
+  msgChannel.send("typing", { user_id: state.me.id, typing: !!isTyping });
+}
+function noteTypingInput(value){
+  if (!state.activeConv || state.activeConv.local_only) return;
+  if (String(value || "").trim()){
+    var now = Date.now();
+    if (!typingActive || now - typingSentAt > 2000){
+      typingActive = true; typingSentAt = now; sendTyping(true);
+    }
+  } else if (typingActive){ typingActive = false; sendTyping(false); }
+}
+function stopTypingSignal(){
+  if (typingActive){ typingActive = false; sendTyping(false); }
+}
+function clearTypingFrom(){
+  if (typingTimer){ clearTimeout(typingTimer); typingTimer = null; }
+  if (state.typingFrom){ state.typingFrom = null; renderKeepMsgFocus(); }
+}
+function renderKeepMsgFocus(){
+  var wasTyping = document.activeElement && document.activeElement.id === "msg-input";
+  var draft = document.getElementById("msg-input");
+  if (draft) state.msgDraft = draft.value;
+  render();
+  if (wasTyping) refocus("msg-input");
+}
+function onTypingBroadcast(convId, payload){
+  if (!payload || !state.me || payload.user_id === state.me.id) return;
+  if (!state.activeConv || state.activeConv.id !== convId || state.tab !== "chats") return;
+  if (state.activeConv.other && payload.user_id !== state.activeConv.other.id) return;
+  if (payload.typing){
+    var already = !!state.typingFrom;
+    state.typingFrom = payload.user_id;
+    if (typingTimer) clearTimeout(typingTimer);
+    typingTimer = setTimeout(clearTypingFrom, 3500);
+    if (!already) renderKeepMsgFocus();
+  } else clearTypingFrom();
+}
+function typingHtml(){
+  if (!state.typingFrom || !state.activeConv || state.activeConv.local_only) return "";
+  var name = displayName(state.activeConv.other);
+  return '<div class="typing-bubble" role="status" aria-label="' + name + ' is typing"><i></i><i></i><i></i></div>'
+    + '<div class="typing-label">' + name + ' is typing…</div>';
+}
 async function openConversation(conv){
   state.activeConv = conv; state.chatsError = ""; state.msgDraft = ""; state.msgReactPicker = null;
   state.msgImage = null; state.msgImagePostId = null; state.msgImageView = null;
   cancelVoiceRecording(); state.msgVoice = null; state.msgVoicePostId = null; state.msgVoiceDur = 0;
+  state.typingFrom = null; typingActive = false;
+  if (typingTimer){ clearTimeout(typingTimer); typingTimer = null; }
   if (conv.local_only){ state.messages = conv.local_messages || []; render(); return; }
   state.messages = []; render();
   var res = await sb.from("messages").select("*").eq("conversation_id", conv.id)
@@ -2965,9 +3045,15 @@ async function openConversation(conv){
         var msg = payload.new;
         if (!state.messages.some(function(m){ return m.id === msg.id; })){
           state.messages.push(msg);
+          if (msg.sender_id !== state.me.id && state.typingFrom){
+            state.typingFrom = null;
+            if (typingTimer){ clearTimeout(typingTimer); typingTimer = null; }
+          }
           if (state.activeConv && state.activeConv.id === conv.id){ render(); loadMsgImages(); loadMsgVoices(); }
         }
-      }).subscribe();
+      })
+    .on("broadcast", { event: "typing" }, function(payload){ onTypingBroadcast(conv.id, payload); })
+    .subscribe();
 }
 async function openWith(otherId){
   var id = await startConversationWith(otherId);
@@ -3203,7 +3289,7 @@ async function sendMessage(){
     state.chatsError = "That caption is too long for a " + (voiceUrl ? "voice note" : "picture") + " (500 characters max) — shorten it and tap ➤ again. It is still attached.";
     render(); return;
   }
-  state.msgSending = true; state.msgReactPicker = null; render();
+  state.msgSending = true; state.msgReactPicker = null; stopTypingSignal(); render();
   var body = caption;
   if (voiceUrl && state.activeConv.local_only){
     body = "[[LINKUP_MSG_VOICE:" + state.msgVoiceDur + "|" + encodeURIComponent(caption) + "|" + voiceUrl + "]]";
@@ -3470,7 +3556,7 @@ function switchTab(tab){
   if (tab !== "feed" && state.storyViewer){ clearStoryTimer(); state.storyViewer = null; state.storyDeleteArm = null; }
   state.tab = tab; state.profileSaved = false; state.deleteArmId = null; state.postNote = "";
   if (tab !== "feed" && tab !== "profile") state.themeNote = "";
-  if (tab !== "chats"){ cancelVoiceRecording(); state.activeConv = null; state.msgImage = null; state.msgImagePostId = null; state.msgImageView = null; state.msgVoice = null; state.msgVoicePostId = null; state.msgVoiceDur = 0; }
+  if (tab !== "chats"){ stopTypingSignal(); state.typingFrom = null; cancelVoiceRecording(); state.activeConv = null; state.msgImage = null; state.msgImagePostId = null; state.msgImageView = null; state.msgVoice = null; state.msgVoicePostId = null; state.msgVoiceDur = 0; }
   render();
   if (tab === "feed"){ loadBerrySuggestion(); loadFeed(); loadStories(); loadNotifications(); loadFollowingIds(); }
   if (tab === "chats" && !state.activeConv) loadConversations().then(render);
@@ -3603,7 +3689,7 @@ app.addEventListener("click", function(e){
     var conv = state.conversations.find(function(c){ return c.id === id; });
     if (conv) openConversation(conv);
   }
-  else if (action === "back-chats"){ cancelVoiceRecording(); state.activeConv = null; state.msgDraft = ""; state.msgReactPicker = null; state.msgImage = null; state.msgImagePostId = null; state.msgImageView = null; state.msgVoice = null; state.msgVoicePostId = null; state.msgVoiceDur = 0; render(); loadConversations().then(render); }
+  else if (action === "back-chats"){ stopTypingSignal(); state.typingFrom = null; cancelVoiceRecording(); state.activeConv = null; state.msgDraft = ""; state.msgReactPicker = null; state.msgImage = null; state.msgImagePostId = null; state.msgImageView = null; state.msgVoice = null; state.msgVoicePostId = null; state.msgVoiceDur = 0; render(); loadConversations().then(render); }
   else if (action === "msg-voice-start") startVoiceRecording();
   else if (action === "msg-voice-stop") stopVoiceRecording();
   else if (action === "msg-voice-cancel"){ cancelVoiceRecording(); render(); }
@@ -3646,7 +3732,7 @@ app.addEventListener("click", function(e){
   else if (action === "save-profile") saveProfile();
 });
 app.addEventListener("input", function(e){
-  if (e.target.id === "msg-input") state.msgDraft = e.target.value;
+  if (e.target.id === "msg-input"){ state.msgDraft = e.target.value; noteTypingInput(e.target.value); }
   if (e.target.id === "edit-post-input") state.editPostText = e.target.value;
   if (e.target.id === "f-username") state.authForm.username = e.target.value;
   if (e.target.id === "f-email") state.authForm.email = e.target.value;
