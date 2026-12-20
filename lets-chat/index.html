@@ -178,6 +178,11 @@ label.attach-btn,label.avatar-edit{cursor:pointer;-webkit-tap-highlight-color:tr
 .post-actions .save-btn{margin-left:auto}
 .post-actions button.saved{color:#fff;background:linear-gradient(90deg,rgba(123,47,247,.9),rgba(91,140,255,.9))}
 .explore-save{margin-top:12px}
+.feed-tabs{display:flex;gap:8px;margin:2px 16px 16px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);border-radius:999px;padding:5px}
+.feed-tabs button{flex:1;padding:10px 6px;border-radius:999px;color:var(--muted);font-weight:750;font-size:14px}
+.feed-tabs button.active{background:var(--grad);color:#fff;box-shadow:var(--glow)}
+.feed-tabs .tab-count{font-size:11.5px;font-weight:650;opacity:.85;margin-left:4px}
+.top-rank{display:inline-block;background:linear-gradient(90deg,rgba(232,54,79,.9),rgba(123,47,247,.9));color:#fff;font-size:11.5px;font-weight:800;border-radius:999px;padding:3px 9px;margin-bottom:10px}
 .saved-note{padding-top:2px}
 .pwa-hint{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom,0px));width:min(448px,calc(100% - 24px));z-index:60;background:rgba(20,16,30,.94);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border:1px solid rgba(255,255,255,.14);border-radius:18px;padding:14px 16px;box-shadow:0 18px 44px rgba(0,0,0,.55);display:flex;gap:12px;align-items:center;animation:rise .45s ease both}
 .pwa-hint img{width:46px;height:46px;border-radius:12px;flex-shrink:0}
@@ -401,7 +406,8 @@ var state = {
   notifications: [], notifUnread: 0, notifLoading: false, notifError: "", notifSeenBefore: null,
   exploreQuery: "", explorePeople: [], explorePosts: [], exploreLoading: false,
   exploreError: "", exploreSearched: false, trendingTags: [],
-  savedIds: [], savedPosts: [], savedLoading: false, savedError: ""
+  savedIds: [], savedPosts: [], savedLoading: false, savedError: "",
+  feedMode: "foryou", followingIds: {}, followingLoaded: false
 };
 var feedChannel = null, msgChannel = null, badgeSeq = 0;
 
@@ -641,11 +647,11 @@ function suggestedHtml(){
     + ((state.berryBusy || state.berryFollowing) ? "disabled" : "") + '>'
     + (state.berryFollowing ? "Following ✓" : state.berryBusy ? "Following…" : "Follow") + '</button></section>';
 }
-function postHtml(post){
+function postHtml(post, rank){
   var a = post.author || {};
   var img = postImageUrl(post);
   var saved = isSaved(post.id);
-  var s = '<article class="post"><div class="post-head">'+avatarHtml(a)+'<div>'
+  var s = '<article class="post">' + (rank ? '<span class="top-rank">🔥 #'+rank+' on Linkup</span>' : '') + '<div class="post-head">'+avatarHtml(a)+'<div>'
     + '<div class="post-name">'+displayName(a)+badge(a)+'</div>'
     + '<div class="post-meta">@'+esc(a.username||"")+' · '+timeAgo(post.created_at)+'</div></div></div>'
     + ((post.body && !(img && post.body === "📷")) ? '<p class="post-body">'+richText(post.body)+'</p>' : '')
@@ -663,6 +669,43 @@ function postHtml(post){
     + '<button class="send-btn" data-action="add-comment" data-id="'+post.id+'">Send</button></div></div>';
   }
   return s + '</article>';
+}
+/* ---------- Feed tabs: For You / Following / Top ----------
+   For You = newest first (everyone). Following = only people you
+   follow, plus your own posts. Top = ranked by real engagement
+   (likes + 2x comments), newest wins ties. Choice is remembered
+   on this device. */
+function feedModeKey(){ return "linkup_feed_mode:" + state.me.id; }
+function loadFeedMode(){
+  var m = safeStorage.getItem(feedModeKey());
+  state.feedMode = (m === "following" || m === "top") ? m : "foryou";
+}
+async function loadFollowingIds(){
+  var res = await sb.from("follows").select("following_id").eq("follower_id", state.me.id);
+  if (res.error) return;
+  state.followingIds = {};
+  (res.data || []).forEach(function(f){ state.followingIds[f.following_id] = true; });
+  state.followingLoaded = true;
+  if (state.tab === "feed" && state.feedMode === "following" && !state.composerText) render();
+}
+function visiblePosts(){
+  if (state.feedMode === "following")
+    return state.posts.filter(function(x){ return x.author_id === state.me.id || state.followingIds[x.author_id]; });
+  if (state.feedMode === "top")
+    return state.posts.slice().sort(function(a,b){
+      var sa = (a.like_count||0) + 2*(a.comment_count||0), sb2 = (b.like_count||0) + 2*(b.comment_count||0);
+      if (sb2 !== sa) return sb2 - sa;
+      return new Date(b.created_at) - new Date(a.created_at);
+    });
+  return state.posts;
+}
+function feedTabsHtml(){
+  var followingCount = state.posts.filter(function(x){ return x.author_id === state.me.id || state.followingIds[x.author_id]; }).length;
+  var tabs = [["foryou","For You",state.posts.length],["following","Following",followingCount],["top","Top 🔥",null]];
+  return '<div class="feed-tabs" role="tablist" aria-label="Feed view">' + tabs.map(function(t){
+    return '<button role="tab" aria-selected="'+(state.feedMode===t[0])+'" class="'+(state.feedMode===t[0]?"active":"")+'" data-action="feed-mode" data-mode="'+t[0]+'">'+t[1]
+      + (t[2] === null ? '' : '<span class="tab-count">'+t[2]+'</span>') + '</button>';
+  }).join("") + '</div>';
 }
 function feedHtml(){
   var h = '<div class="topbar"><h1><span class="lets">Link</span><span class="chat">up</span></h1>'
@@ -683,10 +726,15 @@ function feedHtml(){
     + '<span class="post-meta" id="composer-count">'+state.composerText.length+'/2000</span>'
     + '<button class="post-btn" id="post-btn" data-action="create-post" '+(state.composerBusy ? "disabled" : "")+'>'+(state.composerBusy ? "Posting…" : "Post")+'</button></div>'
     + '<input type="file" id="post-image-input" accept="image/*" class="file-input"></div>';
+  h += feedTabsHtml();
   if (state.feedError) h += '<p class="note">' + esc(state.feedError) + '</p>';
+  var shown = visiblePosts();
   if (state.feedLoading) h += '<p class="empty loading-state">Loading feed…</p>';
-  else if (!state.posts.length) h += '<p class="empty">No posts yet.<br>Be the first — write something above and tap Post.</p>';
-  h += state.posts.map(postHtml).join("");
+  else if (!shown.length && state.feedMode === "following")
+    h += '<p class="empty">Nothing here yet.<br>Follow people in People 👥 (start with @bherry) and their posts will land here.</p>';
+  else if (!shown.length)
+    h += '<p class="empty">No posts yet.<br>Be the first — write something above and tap Post.</p>';
+  h += shown.map(function(post, i){ return postHtml(post, state.feedMode === "top" ? i + 1 : null); }).join("");
   return h;
 }
 async function loadFeed(){
@@ -1150,7 +1198,9 @@ async function loadPeople(q){
 }
 async function toggleFollowPerson(id){
   var following = !!state.peopleFollowing[id];
-  state.peopleFollowing[id] = !following; render();
+  state.peopleFollowing[id] = !following;
+  if (following) delete state.followingIds[id]; else state.followingIds[id] = true;
+  render();
   if (following) await sb.from("follows").delete().eq("follower_id", state.me.id).eq("following_id", id);
   else await sb.from("follows").insert({ follower_id: state.me.id, following_id: id });
 }
@@ -1363,8 +1413,8 @@ async function saveProfile(){
 /* ---------- App flow ---------- */
 function enterApp(){
   state.tab = "feed"; /* Feed first, like Instagram */
-  loadSavedIds(); render();
-  loadBerrySuggestion(); loadFeed(); loadNotifications();
+  loadSavedIds(); loadFeedMode(); render();
+  loadBerrySuggestion(); loadFeed(); loadNotifications(); loadFollowingIds();
   if (feedChannel) sb.removeChannel(feedChannel);
   feedChannel = sb.channel("feed-live")
     .on("postgres_changes", { event: "*", schema: "public", table: "posts" }, function(){ loadFeed(); })
@@ -1375,7 +1425,7 @@ function switchTab(tab){
   state.tab = tab; state.profileSaved = false;
   if (tab !== "chats") state.activeConv = null;
   render();
-  if (tab === "feed"){ loadBerrySuggestion(); loadFeed(); loadNotifications(); }
+  if (tab === "feed"){ loadBerrySuggestion(); loadFeed(); loadNotifications(); loadFollowingIds(); }
   if (tab === "chats" && !state.activeConv) loadConversations().then(render);
   if (tab === "people") loadPeople(state.peopleSearch);
   if (tab === "profile") loadCounts();
@@ -1391,6 +1441,13 @@ app.addEventListener("click", function(e){
   else if (action === "attach-post-image"){ var pi = document.getElementById("post-image-input"); if (pi) pi.click(); }
   else if (action === "remove-post-image"){ state.composerImage = null; render(); }
   else if (action === "change-avatar"){ var ai = document.getElementById("avatar-input"); if (ai) ai.click(); }
+  else if (action === "feed-mode"){
+    state.feedMode = btn.getAttribute("data-mode") || "foryou";
+    safeStorage.setItem(feedModeKey(), state.feedMode);
+    state.composerText = val("composer") || state.composerText;
+    render();
+    if (state.feedMode === "following" && !state.followingLoaded) loadFollowingIds();
+  }
   else if (action === "open-alerts") openAlerts();
   else if (action === "open-saved") openSaved();
   else if (action === "save-toggle") toggleSave(id);
@@ -1421,6 +1478,7 @@ app.addEventListener("click", function(e){
     sb.from("follows").insert({ follower_id: state.me.id, following_id: state.berry.id }).then(function(res){
       state.berryBusy = false;
       state.berryFollowing = true; state.berryFollowedFromCard = true;
+      state.followingIds[state.berry.id] = true; state.followingLoaded = true;
       render();
     });
   }
