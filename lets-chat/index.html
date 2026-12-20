@@ -239,6 +239,39 @@ html[data-theme="light"] .poll-editor input{background:rgba(255,255,255,.92)}
 .react-btn .rc{font-size:13px;font-weight:750}
 .react-btn.mine{background:linear-gradient(90deg,rgba(232,54,79,.85),rgba(123,47,247,.85));border-color:transparent;color:#fff;box-shadow:var(--glow)}
 html[data-theme="light"] .react-btn{background:rgba(0,0,0,.04);border-color:rgba(0,0,0,.08)}
+.story-rail{display:flex;gap:14px;overflow-x:auto;padding:8px 16px 14px;scrollbar-width:none}
+.story-rail::-webkit-scrollbar{display:none}
+.story-item{position:relative;flex:0 0 auto;width:74px;display:flex;flex-direction:column;align-items:center;gap:6px;color:var(--text)}
+.story-ring{padding:3px;border-radius:50%;background:var(--grad);box-shadow:var(--glow)}
+.story-ring.seen{background:rgba(140,140,160,.45);box-shadow:none}
+.story-ring .avatar{width:58px;height:58px;font-size:22px;border:3px solid var(--bg);box-shadow:none}
+.story-add-ring{background:rgba(255,255,255,.08);border:2px dashed rgba(255,255,255,.3);box-shadow:none}
+.story-plus{position:absolute;top:43px;right:5px;width:24px;height:24px;border-radius:50%;background:var(--grad);color:#fff;font-weight:900;display:grid;place-items:center;border:2px solid var(--bg);z-index:2}
+.story-name{max-width:74px;font-size:12px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.story-count{position:absolute;top:-2px;right:2px;min-width:21px;height:21px;padding:0 6px;border-radius:99px;background:var(--grad);color:#fff;font-size:11.5px;font-weight:850;display:grid;place-items:center;z-index:2}
+.story-editor{background:var(--card);border:1px solid rgba(232,54,79,.45);border-radius:var(--radius);padding:16px;margin:0 16px 18px;box-shadow:var(--shadow)}
+.story-editor h2{font-size:18px;margin-bottom:4px}
+.story-editor textarea{width:100%;background:rgba(23,23,31,.9);border:1px solid var(--line);border-radius:15px;padding:13px 15px;outline:none;resize:none;min-height:82px;font-size:16px;line-height:1.5;margin-top:10px}
+.story-editor textarea:focus{border-color:var(--purple);box-shadow:0 0 0 3px rgba(123,47,247,.2)}
+.story-viewer{position:fixed;inset:0;left:50%;transform:translateX(-50%);width:min(480px,100%);z-index:80;background:rgba(0,0,0,.96);color:#fff;display:flex;flex-direction:column;animation:rise .25s ease both}
+.story-progress{display:flex;gap:5px;padding:calc(12px + env(safe-area-inset-top,0px)) 14px 8px}
+.story-progress span{flex:1;height:3.5px;border-radius:99px;background:rgba(255,255,255,.28);overflow:hidden}
+.story-progress span.done{background:#fff}
+.story-head{display:flex;align-items:center;gap:11px;padding:6px 14px 10px}
+.story-head .grow{flex:1;min-width:0}
+.story-close{font-size:28px;line-height:1;padding:6px 10px;color:#fff}
+.story-stage{position:relative;flex:1;min-height:0;margin:0 12px;border-radius:24px;overflow:hidden;background:linear-gradient(155deg,#e8364f,#7b2ff7 58%,#2563eb);display:grid;place-items:center}
+.story-stage img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.story-text{position:relative;z-index:2;max-width:88%;text-align:center;font-size:clamp(25px,7vw,38px);font-weight:850;line-height:1.28;white-space:pre-wrap;word-break:break-word;text-shadow:0 3px 18px rgba(0,0,0,.45)}
+.story-caption{position:absolute;z-index:2;left:16px;right:16px;bottom:18px;background:rgba(0,0,0,.58);backdrop-filter:blur(10px);border-radius:16px;padding:13px 16px;text-align:center;font-size:17px;font-weight:700;line-height:1.45;white-space:pre-wrap;word-break:break-word}
+.story-nav{position:absolute;z-index:3;top:50%;transform:translateY(-50%);width:42px;height:42px;border-radius:50%;background:rgba(0,0,0,.42);color:#fff;font-size:25px;display:grid;place-items:center}
+.story-nav.prev{left:10px}.story-nav.next{right:10px}
+.story-foot{padding:12px 16px calc(16px + env(safe-area-inset-bottom,0px));text-align:center}
+.story-foot .reactions{justify-content:center;margin-top:0}
+.story-foot .react-btn{background:rgba(255,255,255,.13);border-color:rgba(255,255,255,.16);color:#fff;padding:10px 15px;font-size:19px}
+.story-foot p{color:rgba(255,255,255,.72);font-size:12.5px;margin-top:10px}
+html[data-theme="light"] .story-add-ring{background:rgba(0,0,0,.05);border-color:rgba(0,0,0,.25)}
+html[data-theme="light"] .story-editor textarea{background:rgba(255,255,255,.92)}
 </style>
 </head>
 <body>
@@ -434,7 +467,7 @@ setInterval(function(){
       });
   } else if (state.tab === "feed"){
     var c = document.getElementById("composer");
-    if ((!c || !c.value) && !state.composerText && !state.composerImage) loadFeed();
+    if ((!c || !c.value) && !state.composerText && !state.composerImage && !state.storyOpen && !state.storyViewer){ loadFeed(); loadStories(); }
   }
 }, 6000);
 
@@ -457,7 +490,10 @@ var state = {
   savedIds: [], savedPosts: [], savedLoading: false, savedError: "",
   feedMode: "foryou", followingIds: {}, followingLoaded: false,
   theme: "midnight", themeNote: "",
-  pollOpen: false, pollOptions: ["", ""], pollVoting: {}, reacting: {}
+  pollOpen: false, pollOptions: ["", ""], pollVoting: {}, reacting: {},
+  stories: [], storiesLoading: false, storiesError: "", storySeen: {},
+  storyOpen: false, storyText: "", storyImage: null, storyBusy: false,
+  storyHint: "", storyViewer: null, storyNote: ""
 };
 var feedChannel = null, msgChannel = null, badgeSeq = 0;
 
@@ -578,7 +614,12 @@ function parsePoll(body){
   if (opts.some(function(x){ return !x || x.length > 60; })) return null;
   return { question: String(body).slice(0, m.index).trim(), options: opts };
 }
-function cleanBody(body){ var poll = parsePoll(body); return poll ? poll.question : String(body || ""); }
+function cleanBody(body){
+  var story = parseStory(body);
+  var text = story ? story.text : String(body || "");
+  var poll = parsePoll(text);
+  return poll ? poll.question : text;
+}
 function voteIndex(body){
   var m = String(body || "").match(/^\[\[LINKUP_VOTE:([0-3])\]\]$/);
   return m ? Number(m[1]) : -1;
@@ -662,7 +703,7 @@ function pollHtml(post){
 async function votePoll(id, opt){
   if (state.pollVoting[id]) return;
   var copies = [];
-  [state.posts, state.savedPosts, state.explorePosts].forEach(function(list){
+  [state.posts, state.savedPosts, state.explorePosts, state.stories].forEach(function(list){
     var f = list.find(function(x){ return String(x.id) === String(id); });
     if (f && f.poll && copies.indexOf(f) === -1) copies.push(f);
   });
@@ -706,7 +747,7 @@ function reactionSummary(post){
 async function reactToPost(id, rid){
   if (state.reacting[id] || !REACTIONS.some(function(x){ return x.id === rid; })) return;
   var copies = [];
-  [state.posts, state.savedPosts, state.explorePosts].forEach(function(list){
+  [state.posts, state.savedPosts, state.explorePosts, state.stories].forEach(function(list){
     var f = list.find(function(x){ return String(x.id) === String(id); });
     if (f && copies.indexOf(f) === -1){
       if (!f.reactions) f.reactions = { counts: {}, total: 0, mine: null };
@@ -730,8 +771,253 @@ async function reactToPost(id, rid){
   if (next)
     res = await sb.from("post_comments").insert({ post_id: id, author_id: state.me.id, body: "[[LINKUP_REACT:" + next + "]]" });
   delete state.reacting[id];
-  if (res.error){ loadFeed(); if (state.tab === "saved") loadSavedPosts(); }
+  if (res.error){ loadFeed(); loadStories(); if (state.tab === "saved") loadSavedPosts(); }
   else render();
+}
+/* ---------- Stories ✨ (24 hours) ----------
+   A story is a real post whose body ends with a hidden marker
+   [[LINKUP_STORY]] (same no-schema-change pattern as polls).
+   Stories are filtered out of Feed/Explore/Trending/Saved, shown
+   as rings at the top of Feed for 24 hours, and can receive the
+   same emoji reactions as posts. Seen state is per user/device. */
+var STORY_MS = 24 * 60 * 60 * 1000;
+var storyTimer = null;
+function parseStory(body){
+  var m = String(body || "").match(/\n?\[\[LINKUP_STORY\]\]\s*$/);
+  if (!m) return null;
+  return { text: String(body).slice(0, m.index).trim() };
+}
+function isStoryPost(row){ return !!parseStory(row && row.body); }
+function storyIsLive(row, now){
+  if (!isStoryPost(row)) return false;
+  var age = (now || Date.now()) - new Date(row.created_at).getTime();
+  return age >= -5 * 60 * 1000 && age < STORY_MS;
+}
+function storyTimeLeft(row){
+  var left = STORY_MS - (Date.now() - new Date(row.created_at).getTime());
+  if (left <= 0) return "expired";
+  var mins = Math.ceil(left / 60000);
+  if (mins < 60) return mins + "m left";
+  return Math.ceil(mins / 60) + "h left";
+}
+function storySeenKey(){ return "linkup_story_seen:" + state.me.id; }
+function loadStorySeen(){
+  try {
+    var v = JSON.parse(safeStorage.getItem(storySeenKey()) || "{}");
+    state.storySeen = (v && typeof v === "object" && !Array.isArray(v)) ? v : {};
+  } catch(e){ state.storySeen = {}; }
+}
+function markStorySeen(id){
+  if (!state.me || state.storySeen[id]) return;
+  state.storySeen[id] = Date.now();
+  /* Keep the seen list bounded: stories expire in a day anyway. */
+  var keys = Object.keys(state.storySeen);
+  if (keys.length > 300){
+    keys.sort(function(a,b){ return state.storySeen[a] - state.storySeen[b]; });
+    keys.slice(0, keys.length - 300).forEach(function(k){ delete state.storySeen[k]; });
+  }
+  try { safeStorage.setItem(storySeenKey(), JSON.stringify(state.storySeen)); } catch(e){}
+}
+function groupStories(){
+  var byAuthor = {};
+  state.stories.forEach(function(story){
+    if (!byAuthor[story.author_id])
+      byAuthor[story.author_id] = { author: story.author || {}, authorId: story.author_id, stories: [] };
+    byAuthor[story.author_id].stories.push(story);
+  });
+  var groups = Object.keys(byAuthor).map(function(id){
+    var g = byAuthor[id];
+    g.stories.sort(function(a,b){ return new Date(a.created_at) - new Date(b.created_at); });
+    g.latest = g.stories[g.stories.length - 1].created_at;
+    g.unseen = g.stories.some(function(x){ return !state.storySeen[x.id]; });
+    return g;
+  });
+  groups.sort(function(a,b){
+    var aMine = a.authorId === state.me.id, bMine = b.authorId === state.me.id;
+    if (aMine !== bMine) return aMine ? -1 : 1;
+    if (a.unseen !== b.unseen) return a.unseen ? -1 : 1;
+    return new Date(b.latest) - new Date(a.latest);
+  });
+  return groups;
+}
+function storyRailHtml(){
+  var groups = groupStories();
+  var mine = groups.find(function(g){ return g.authorId === state.me.id; });
+  var h = '<div class="story-rail" aria-label="Stories">'
+    + '<button class="story-item" data-action="story-add" aria-label="Add a story">'
+    + '<span class="story-ring story-add-ring">'+avatarHtml(state.me)+'</span>'
+    + '<span class="story-plus">＋</span><span class="story-name">Add story</span></button>';
+  if (mine){
+    h += '<button class="story-item" data-action="story-open-author" data-id="'+mine.authorId+'" aria-label="View your story">'
+      + '<span class="story-ring">'+avatarHtml(state.me)+'</span>'
+      + (mine.stories.length > 1 ? '<span class="story-count">'+mine.stories.length+'</span>' : '')
+      + '<span class="story-name">Your story</span></button>';
+  }
+  h += groups.filter(function(g){ return g.authorId !== state.me.id; }).map(function(g){
+    var a = g.author || {};
+    return '<button class="story-item" data-action="story-open-author" data-id="'+g.authorId+'" aria-label="View story from '+esc(a.username || "user")+'">'
+      + '<span class="story-ring'+(g.unseen ? "" : " seen")+'">'+avatarHtml(a)+'</span>'
+      + (g.stories.length > 1 ? '<span class="story-count">'+g.stories.length+'</span>' : '')
+      + '<span class="story-name">'+displayName(a)+'</span></button>';
+  }).join("");
+  h += '</div>';
+  if (state.storyNote) h += '<p class="note" style="text-align:center">'+esc(state.storyNote)+'</p>';
+  if (state.storiesError) h += '<p class="note" style="text-align:center">'+esc(state.storiesError)+'</p>';
+  else if (!groups.length && !state.storiesLoading)
+    h += '<p class="note" style="text-align:center">✨ Stories last 24 hours — tap ＋ Add story to post the first one.</p>';
+  return h;
+}
+function storyEditorHtml(){
+  if (!state.storyOpen) return "";
+  return '<section class="story-editor" aria-label="Create a story">'
+    + '<h2>✨ New story</h2><p class="post-meta">Text, a picture, or both. It disappears after 24 hours.</p>'
+    + '<textarea id="story-text" maxlength="500" placeholder="What is happening right now?">'+esc(state.storyText)+'</textarea>'
+    + (state.storyImage ? '<div class="composer-preview"><img src="'+esc(state.storyImage)+'" alt="Picture for your story">'
+        + '<button class="preview-remove" data-action="story-remove-image" aria-label="Remove story picture">×</button></div>' : '')
+    + (state.storyHint ? '<p class="composer-hint" id="story-hint">'+esc(state.storyHint)+'</p>' : '')
+    + '<div class="composer-row"><label class="attach-btn" for="story-image-input">📷 Picture</label>'
+    + '<span class="poll-tools"><button class="attach-btn" data-action="story-cancel">Cancel</button>'
+    + '<button class="post-btn" data-action="story-post" '+(state.storyBusy ? "disabled" : "")+'>'
+    + (state.storyBusy ? "Posting…" : "Post story")+'</button></span></div>'
+    + '<input type="file" id="story-image-input" accept="image/*" class="file-input"></section>';
+}
+function orderedStoryGroups(){
+  var groups = groupStories();
+  if (!state.storyViewer || !state.storyViewer.order) return groups;
+  var byId = {};
+  groups.forEach(function(g){ byId[g.authorId] = g; });
+  var ordered = state.storyViewer.order.map(function(id){ return byId[id]; }).filter(Boolean);
+  groups.forEach(function(g){ if (ordered.indexOf(g) === -1) ordered.push(g); });
+  return ordered;
+}
+function currentStoryGroup(){
+  if (!state.storyViewer) return null;
+  return groupStories().find(function(g){ return g.authorId === state.storyViewer.authorId; }) || null;
+}
+function storyViewerHtml(){
+  var group = currentStoryGroup();
+  if (!group) return "";
+  var index = Math.max(0, Math.min(state.storyViewer.index, group.stories.length - 1));
+  var story = group.stories[index], a = group.author || {}, img = postImageUrl(story);
+  var text = cleanBody(story.body);
+  if (img && text === "📷") text = "";
+  return '<section class="story-viewer" role="dialog" aria-label="Story viewer">'
+    + '<div class="story-progress">' + group.stories.map(function(_, i){
+        return '<span class="'+(i <= index ? "done" : "")+'"></span>';
+      }).join("") + '</div>'
+    + '<div class="story-head">'+avatarHtml(a)
+    + '<div class="grow"><div class="post-name">'+displayName(a)+badge(a)+'</div>'
+    + '<div class="post-meta">@'+esc(a.username || "")+' · '+timeAgo(story.created_at)+' ago · '+storyTimeLeft(story)+'</div></div>'
+    + '<button class="story-close" data-action="story-close" aria-label="Close story">×</button></div>'
+    + '<div class="story-stage">'
+    + (img ? '<img src="'+esc(img)+'" alt="Story picture">' : '')
+    + (text ? '<div class="'+(img ? "story-caption" : "story-text")+'">'+richText(text)+'</div>' : '')
+    + '<button class="story-nav prev" data-action="story-prev" aria-label="Previous story">‹</button>'
+    + '<button class="story-nav next" data-action="story-next" aria-label="Next story">›</button>'
+    + '</div>'
+    + '<div class="story-foot">'+reactionsHtml(story)
+    + '<p>Tap an emoji to react · ‹ › to move · stories disappear after 24 hours</p></div>'
+    + '</section>';
+}
+function scheduleStoryAdvance(){
+  clearTimeout(storyTimer);
+  storyTimer = setTimeout(function(){ storyStep(1); }, 6000);
+}
+function openStoryAuthor(authorId, storyId){
+  var group = groupStories().find(function(g){ return g.authorId === authorId; });
+  if (!group) return false;
+  var index = storyId ? group.stories.findIndex(function(x){ return String(x.id) === String(storyId); }) : -1;
+  if (index < 0) index = group.stories.findIndex(function(x){ return !state.storySeen[x.id]; });
+  if (index < 0) index = 0;
+  state.storyViewer = { authorId: authorId, index: index,
+    order: groupStories().map(function(g){ return g.authorId; }) };
+  markStorySeen(group.stories[index].id);
+  render(); scheduleStoryAdvance();
+  return true;
+}
+function closeStoryViewer(){
+  clearTimeout(storyTimer); storyTimer = null;
+  state.storyViewer = null; render();
+}
+function storyStep(dir){
+  if (!state.storyViewer) return;
+  var groups = orderedStoryGroups();
+  var gi = groups.findIndex(function(g){ return g.authorId === state.storyViewer.authorId; });
+  if (gi < 0){ closeStoryViewer(); return; }
+  var group = groups[gi], nextIndex = state.storyViewer.index + dir;
+  if (nextIndex >= 0 && nextIndex < group.stories.length){
+    state.storyViewer.index = nextIndex;
+    markStorySeen(group.stories[nextIndex].id);
+    render(); scheduleStoryAdvance(); return;
+  }
+  var nextGroup = groups[gi + dir];
+  if (!nextGroup){ closeStoryViewer(); return; }
+  var index = dir > 0 ? 0 : nextGroup.stories.length - 1;
+  state.storyViewer = { authorId: nextGroup.authorId, index: index, order: state.storyViewer.order };
+  markStorySeen(nextGroup.stories[index].id);
+  render(); scheduleStoryAdvance();
+}
+async function loadStories(){
+  if (!state.me) return;
+  state.storiesLoading = true;
+  var res = await sb.from("posts").select("*, author:profiles!posts_author_id_fkey(*)")
+    .ilike("body", "LINKUP_STORY").order("created_at", { ascending: false }).limit(100);
+  state.storiesLoading = false;
+  if (res.error){
+    state.storiesError = "Stories could not load — check your connection.";
+    if (state.tab === "feed" && !state.storyOpen && !state.storyViewer && !state.composerText) render();
+    return;
+  }
+  var rows = (res.data || []).filter(function(r){ return storyIsLive(r); });
+  var ids = rows.map(function(r){ return r.id; });
+  var likes = [], commentRows = [];
+  if (ids.length){
+    var both = await Promise.all([
+      sb.from("post_likes").select("post_id,user_id").in("post_id", ids),
+      sb.from("post_comments").select("post_id,author_id,body,created_at").in("post_id", ids)
+    ]);
+    likes = both[0].data || []; commentRows = both[1].data || [];
+  }
+  state.stories = enrichPosts(rows, likes, commentRows);
+  state.storiesError = "";
+  if (state.storyViewer && !currentStoryGroup()){
+    clearTimeout(storyTimer); storyTimer = null; state.storyViewer = null;
+  }
+  if (state.tab === "feed" && !state.storyOpen && !state.storyViewer
+      && !state.composerText && !state.composerImage) render();
+}
+async function createStory(){
+  if (state.storyBusy) return;
+  var text = (val("story-text") || state.storyText || "").trim(), image = state.storyImage;
+  if (!text && !image){
+    state.storyHint = "Write something or add a picture first, then tap Post story.";
+    render();
+    var ta = document.getElementById("story-text"); if (ta) ta.focus();
+    return;
+  }
+  if (parseStory(text)) text = text + "\u200b"; /* typed marker stays plain text */
+  state.storyText = text; state.storyHint = ""; state.storyBusy = true; render();
+  var row = { author_id: state.me.id, body: (text || "📷") + "\n[[LINKUP_STORY]]" };
+  var res;
+  try {
+    res = image
+      ? await sb.from("posts").insert(Object.assign({}, row, { image_url: image })).select().single()
+      : await sb.from("posts").insert(row).select().single();
+    if (res.error && image && /image_url|column|schema cache/i.test(res.error.message || "")){
+      res = await sb.from("posts").insert(row).select().single();
+      if (!res.error && res.data) saveLocalPostImage(res.data.id, image);
+    }
+  } catch(e){ res = { data: null, error: { message: (e && e.message) || "Network error" } }; }
+  state.storyBusy = false;
+  if (res.error){
+    state.storyHint = "Story did not go through (" + res.error.message + "). Your text and picture are still here — check connection and tap Post story again.";
+    render(); return;
+  }
+  var newId = res.data && res.data.id;
+  state.storyText = ""; state.storyImage = null; state.storyOpen = false;
+  state.storyNote = "Story posted ✨ It disappears in 24 hours.";
+  await loadStories();
+  if (!newId || !openStoryAuthor(state.me.id, newId)) render();
 }
 function timeAgo(iso){ var s = Math.floor((Date.now() - new Date(iso).getTime())/1000);
   if (s < 60) return "now"; if (s < 3600) return Math.floor(s/60) + "m";
@@ -986,6 +1272,8 @@ function feedHtml(){
     + '<button class="bell-btn" data-action="open-alerts" aria-label="Notifications">🔔'
     + (state.notifUnread ? '<span class="bell-count">'+(state.notifUnread > 9 ? "9+" : state.notifUnread)+'</span>' : '')
     + '</button></div></div>'
+    + storyRailHtml()
+    + storyEditorHtml()
     + suggestedHtml()
     + '<div class="composer"><textarea id="composer" placeholder="What\'s happening, '+displayName(state.me)+'?" maxlength="2000">'+esc(state.composerText)+'</textarea>'
     + (state.composerImage ? '<div class="composer-preview"><img src="'+esc(state.composerImage)+'" alt="Picture to post">'
@@ -1013,13 +1301,14 @@ function feedHtml(){
   else if (!shown.length)
     h += '<p class="empty">No posts yet.<br>Be the first — write something above and tap Post.</p>';
   h += shown.map(function(post, i){ return postHtml(post, state.feedMode === "top" ? i + 1 : null); }).join("");
+  h += storyViewerHtml();
   return h;
 }
 async function loadFeed(){
   var res = await sb.from("posts").select("*, author:profiles!posts_author_id_fkey(*)")
-    .order("created_at", { ascending: false }).limit(50);
+    .order("created_at", { ascending: false }).limit(80);
   if (res.error){ state.feedError = friendlyAuthError(res.error.message, "posts save on this device until database permissions are opened"); state.feedLoading = false; if (state.tab==="feed") render(); return; }
-  var rows = res.data || [], ids = rows.map(function(r){ return r.id; });
+  var rows = (res.data || []).filter(function(r){ return !isStoryPost(r); }), ids = rows.map(function(r){ return r.id; });
   var likes = [], commentRows = [];
   if (ids.length){
     var both = await Promise.all([
@@ -1033,7 +1322,7 @@ async function loadFeed(){
   /* Keep device-local test posts across refreshes. */
   state.posts = prevLocal.concat(state.posts);
   state.feedLoading = false;
-  if (state.tab === "feed" && !document.getElementById("composer")?.value && !state.composerText && !state.composerImage) render();
+  if (state.tab === "feed" && !document.getElementById("composer")?.value && !state.composerText && !state.composerImage && !state.storyOpen && !state.storyViewer) render();
   else if (state.tab === "feed" && state.posts.length) { /* keep typing; refresh on next visit */ }
 }
 async function loadBerrySuggestion(){
@@ -1058,7 +1347,8 @@ async function loadNotifications(){
   var mine = await sb.from("posts").select("id,body").eq("author_id", state.me.id)
     .order("created_at", { ascending: false }).limit(50);
   if (mine.error){ state.notifLoading = false; state.notifError = "Could not load notifications — check your connection and try again."; if (state.tab === "alerts") render(); return false; }
-  var myPosts = {}; (mine.data || []).forEach(function(r){ myPosts[r.id] = cleanBody(r.body); });
+  var myPosts = {}, myStories = {};
+  (mine.data || []).forEach(function(r){ myPosts[r.id] = cleanBody(r.body); if (isStoryPost(r)) myStories[r.id] = true; });
   var ids = Object.keys(myPosts);
   var jobs = [sb.from("follows").select("follower_id,created_at").eq("following_id", state.me.id)
     .order("created_at", { ascending: false }).limit(30)];
@@ -1084,15 +1374,15 @@ async function loadNotifications(){
   }
   function snippet(t){ t = String(t || ""); return t.length > 90 ? t.slice(0, 90) + "…" : t; }
   var events = [];
-  likes.forEach(function(r){ if (actors[r.user_id]) events.push({ kind: "like", icon: "♥", actor: actors[r.user_id],
-    at: r.created_at, postId: r.post_id, text: "liked your post", snippet: snippet(myPosts[r.post_id]) }); });
+  likes.forEach(function(r){ if (actors[r.user_id]) events.push({ kind: myStories[r.post_id] ? "story" : "like", icon: "♥", actor: actors[r.user_id],
+    at: r.created_at, postId: r.post_id, text: myStories[r.post_id] ? "liked your story" : "liked your post", snippet: snippet(myPosts[r.post_id]) }); });
   comments.forEach(function(r){ if (!actors[r.author_id]) return;
     if (voteIndex(r.body) > -1) events.push({ kind: "comment", icon: "📊", actor: actors[r.author_id],
       at: r.created_at, postId: r.post_id, text: "voted on your poll", snippet: snippet(myPosts[r.post_id]) });
-    else if (reactionId(r.body)) events.push({ kind: "comment", icon: reactionEmoji(reactionId(r.body)), actor: actors[r.author_id],
-      at: r.created_at, postId: r.post_id, text: "reacted " + reactionEmoji(reactionId(r.body)) + " to your post", snippet: snippet(myPosts[r.post_id]) });
-    else events.push({ kind: "comment", icon: "💬", actor: actors[r.author_id],
-      at: r.created_at, postId: r.post_id, text: "commented on your post", snippet: snippet(r.body) }); });
+    else if (reactionId(r.body)) events.push({ kind: myStories[r.post_id] ? "story" : "comment", icon: reactionEmoji(reactionId(r.body)), actor: actors[r.author_id],
+      at: r.created_at, postId: r.post_id, text: "reacted " + reactionEmoji(reactionId(r.body)) + (myStories[r.post_id] ? " to your story" : " to your post"), snippet: snippet(myPosts[r.post_id]) });
+    else events.push({ kind: myStories[r.post_id] ? "story" : "comment", icon: "💬", actor: actors[r.author_id],
+      at: r.created_at, postId: r.post_id, text: myStories[r.post_id] ? "commented on your story" : "commented on your post", snippet: snippet(r.body) }); });
   follows.forEach(function(r){ if (actors[r.follower_id]) events.push({ kind: "follow", icon: "👥", actor: actors[r.follower_id],
     at: r.created_at, postId: null, text: "started following you", snippet: "" }); });
   events.sort(function(a, b){ return new Date(b.at) - new Date(a.at); });
@@ -1109,7 +1399,7 @@ function alertsHtml(){
   var h = '<div class="topbar"><button class="back-btn" data-action="back-feed">‹ Feed</button><h1>Notifications</h1><span></span></div>';
   if (state.notifError) h += '<p class="note">' + esc(state.notifError) + '</p>';
   if (state.notifLoading && !state.notifications.length) h += '<p class="empty loading-state">Loading notifications…</p>';
-  else if (!state.notifications.length) h += '<p class="empty">Nothing yet 🔔<br>When someone likes, reacts to or comments on your post, or follows you, it shows up here.</p>';
+  else if (!state.notifications.length) h += '<p class="empty">Nothing yet 🔔<br>When someone likes, reacts to or comments on your post or story, or follows you, it shows up here.</p>';
   h += state.notifications.map(function(e){
     var isNew = !state.notifSeenBefore || new Date(e.at) > new Date(state.notifSeenBefore);
     return '<button class="notif-row" data-action="notif-open" data-kind="'+e.kind+'" data-id="'+(e.postId || e.actor.id)+'">'
@@ -1193,7 +1483,7 @@ async function loadTrending(){
   var res = await sb.from("posts").select("body").order("created_at", { ascending: false }).limit(100);
   if (res.error) return;
   var counts = {};
-  (res.data || []).forEach(function(r){
+  (res.data || []).filter(function(r){ return !isStoryPost(r); }).forEach(function(r){
     var tags = cleanBody(r.body).match(/#[A-Za-z_][A-Za-z0-9_]*/g) || [];
     var seen = {};
     tags.forEach(function(t){ var k = t.slice(1).toLowerCase(); if (!seen[k]){ seen[k] = 1; counts[k] = (counts[k] || 0) + 1; } });
@@ -1232,7 +1522,7 @@ async function runExplore(q){
     if (state.tab === "explore") render();
     return;
   }
-  var rows = res[0].data || [], ids = rows.map(function(r){ return r.id; });
+  var rows = (res[0].data || []).filter(function(r){ return !isStoryPost(r); }), ids = rows.map(function(r){ return r.id; });
   var likes = [], commentRows = [];
   if (ids.length){
     var both = await Promise.all([
@@ -1322,7 +1612,7 @@ async function loadSavedPosts(){
       ]);
       likes = both[0].data || []; commentRows = both[1].data || [];
     }
-    enrichPosts(rows, likes, commentRows).forEach(function(r){ byId[String(r.id)] = r; });
+    enrichPosts(rows.filter(function(r){ return !isStoryPost(r); }), likes, commentRows).forEach(function(r){ byId[String(r.id)] = r; });
   }
   state.savedPosts = state.savedIds.map(function(id){ return byId[id]; })
     .filter(function(x){ return !!x; });
@@ -1335,6 +1625,7 @@ function openSaved(){
 async function createPost(){
   var body = (val("composer") || state.composerText || "").trim(), image = state.composerImage;
   if (state.composerBusy) return;
+  if (parseStory(body)) body = body + "\u200b"; /* typed story marker stays plain text */
   if (state.pollOpen){
     var opts = state.pollOptions.map(function(x){ return String(x || "").trim(); }).filter(Boolean);
     var seenOpt = {}, dup = false;
@@ -1399,7 +1690,7 @@ async function changeAvatar(file){
 }
 async function toggleLike(id){
   var copies = [];
-  [state.posts, state.savedPosts, state.explorePosts].forEach(function(list){
+  [state.posts, state.savedPosts, state.explorePosts, state.stories].forEach(function(list){
     var found = list.find(function(p){ return String(p.id) === String(id); });
     if (found && copies.indexOf(found) === -1) copies.push(found);
   });
@@ -1676,11 +1967,14 @@ function profileHtml(){
 }
 async function loadCounts(){
   var all = await Promise.all([
-    sb.from("posts").select("id", { count: "exact", head: true }).eq("author_id", state.me.id),
+    sb.from("posts").select("body").eq("author_id", state.me.id).limit(1000),
     sb.from("follows").select("follower_id", { count: "exact", head: true }).eq("following_id", state.me.id),
     sb.from("follows").select("following_id", { count: "exact", head: true }).eq("follower_id", state.me.id)
   ]);
-  state.counts = { posts: all[0].count || 0, followers: all[1].count || 0, following: all[2].count || 0 };
+  state.counts = {
+    posts: (all[0].data || []).filter(function(r){ return !isStoryPost(r); }).length,
+    followers: all[1].count || 0, following: all[2].count || 0
+  };
   if (state.tab === "profile" && !state.editing) render();
 }
 async function saveProfile(){
@@ -1699,20 +1993,21 @@ async function saveProfile(){
 /* ---------- App flow ---------- */
 function enterApp(){
   state.tab = "feed"; /* Feed first, like Instagram */
-  loadSavedIds(); loadFeedMode(); loadTheme(); render();
-  loadBerrySuggestion(); loadFeed(); loadNotifications(); loadFollowingIds();
+  loadSavedIds(); loadFeedMode(); loadTheme(); loadStorySeen(); render();
+  loadBerrySuggestion(); loadFeed(); loadStories(); loadNotifications(); loadFollowingIds();
   if (feedChannel) sb.removeChannel(feedChannel);
   feedChannel = sb.channel("feed-live")
-    .on("postgres_changes", { event: "*", schema: "public", table: "posts" }, function(){ loadFeed(); })
+    .on("postgres_changes", { event: "*", schema: "public", table: "posts" }, function(){ loadFeed(); loadStories(); })
     .on("postgres_changes", { event: "*", schema: "public", table: "post_likes" }, function(){ loadFeed(); })
     .subscribe();
 }
 function switchTab(tab){
+  if (tab !== "feed" && state.storyViewer){ clearTimeout(storyTimer); storyTimer = null; state.storyViewer = null; }
   state.tab = tab; state.profileSaved = false;
   if (tab !== "feed" && tab !== "profile") state.themeNote = "";
   if (tab !== "chats") state.activeConv = null;
   render();
-  if (tab === "feed"){ loadBerrySuggestion(); loadFeed(); loadNotifications(); loadFollowingIds(); }
+  if (tab === "feed"){ loadBerrySuggestion(); loadFeed(); loadStories(); loadNotifications(); loadFollowingIds(); }
   if (tab === "chats" && !state.activeConv) loadConversations().then(render);
   if (tab === "people") loadPeople(state.peopleSearch);
   if (tab === "profile") loadCounts();
@@ -1752,8 +2047,31 @@ app.addEventListener("click", function(e){
   else if (action === "notif-open"){
     var kind = btn.getAttribute("data-kind");
     if (kind === "follow") switchTab("people");
+    else if (kind === "story"){
+      switchTab("feed");
+      loadStories().then(function(){
+        if (!openStoryAuthor(state.me.id, id)){
+          state.storyNote = "That story has expired — stories last 24 hours.";
+          render();
+        }
+      });
+    }
     else { state.openComments = null; switchTab("feed"); showComments(id); }
   }
+  else if (action === "story-add"){
+    state.composerText = val("composer") || state.composerText;
+    state.storyOpen = true; state.storyNote = ""; render();
+    var st = document.getElementById("story-text"); if (st) st.focus();
+  }
+  else if (action === "story-cancel"){
+    state.storyOpen = false; state.storyHint = ""; render();
+  }
+  else if (action === "story-remove-image"){ state.storyImage = null; render(); }
+  else if (action === "story-post") createStory();
+  else if (action === "story-open-author") openStoryAuthor(id);
+  else if (action === "story-close") closeStoryViewer();
+  else if (action === "story-prev") storyStep(-1);
+  else if (action === "story-next") storyStep(1);
   else if (action === "poll-toggle"){
     state.composerText = val("composer") || state.composerText;
     state.pollOpen = !state.pollOpen; render();
@@ -1805,6 +2123,10 @@ app.addEventListener("input", function(e){
     if (c) c.textContent = e.target.value.length + "/2000";
     if (state.composerHint){ state.composerHint = ""; var h = document.getElementById("composer-hint"); if (h) h.remove(); }
   }
+  if (e.target.id === "story-text"){
+    state.storyText = e.target.value;
+    if (state.storyHint){ state.storyHint = ""; var sh = document.getElementById("story-hint"); if (sh) sh.remove(); }
+  }
   if (/^poll-opt-\d$/.test(e.target.id))
     state.pollOptions[Number(e.target.id.slice(-1))] = e.target.value;
   if (e.target.id === "people-search"){ state.peopleSearch = e.target.value; loadPeople(e.target.value); }
@@ -1839,9 +2161,19 @@ app.addEventListener("change", async function(e){
     e.target.value = "";
     render();
   }
+  if (e.target.id === "story-image-input" && e.target.files && e.target.files[0]){
+    state.storyText = val("story-text") || state.storyText;
+    try {
+      state.storyImage = await compressImage(e.target.files[0], 1280, false);
+      state.storyHint = "Picture added ✓ Now tap Post story.";
+    } catch(err){ state.storyHint = err.message; }
+    e.target.value = "";
+    render();
+  }
   if (e.target.id === "avatar-input" && e.target.files && e.target.files[0]) changeAvatar(e.target.files[0]);
 });
 app.addEventListener("keydown", function(e){
+  if (e.key === "Escape" && state.storyViewer){ closeStoryViewer(); return; }
   if (e.key !== "Enter") return;
   if (e.target.id === "f-email" || e.target.id === "f-username") enterTestMode();
   else if (e.target.id === "comment-input"){ var b = document.querySelector('[data-action="add-comment"]'); if (b) addComment(b.getAttribute("data-id")); }
