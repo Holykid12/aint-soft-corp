@@ -107,6 +107,12 @@ input,textarea{font:inherit;color:var(--text);min-height:36px}
 .chat-name{font-weight:750;font-size:15.5px;display:flex;align-items:center;gap:5px;flex-wrap:wrap}
 .chat-last{color:var(--muted);font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
 .chat-time{color:var(--muted);font-size:12px;flex-shrink:0}
+.chat-last.unread{color:var(--text);font-weight:800}
+.chat-unread{min-width:22px;height:22px;padding:0 7px;border-radius:999px;background:linear-gradient(90deg,#e8364f,#7b2ff7);color:#fff;font-size:12px;font-weight:850;display:grid;place-items:center;flex-shrink:0;box-shadow:0 4px 14px rgba(232,54,79,.4)}
+.nav-unread{position:absolute;top:2px;right:6px;min-width:19px;height:19px;padding:0 5px;border-radius:999px;background:#e8364f;color:#fff;font-size:11px;font-weight:850;display:grid;place-items:center;box-shadow:0 0 0 2px rgba(8,8,13,.9)}
+.bubble .t{opacity:1;color:rgba(255,255,255,.78)}
+.bubble .t .tick-seen{color:#7dd3fc;font-weight:900}
+.seen-line{font-size:11.5px;color:#7dd3fc;font-weight:750;padding-right:6px;margin-top:3px}
 .conv-wrap{display:flex;flex-direction:column;height:100dvh}
 .conv-head{display:flex;align-items:center;gap:11px;padding:15px 16px;border-bottom:1px solid rgba(255,255,255,.08);background:rgba(10,6,16,.85);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
 .conv-head .back{font-size:26px;padding:4px 10px 4px 2px;color:#ff8fa3}
@@ -629,6 +635,7 @@ var pollTick = 0;
 setInterval(function(){
   if (!state.me) return;
   if (++pollTick % 5 === 0) loadNotifications();
+  if (pollTick % 5 === 2 && !(state.tab === "chats" && state.activeConv)) loadChatUnread();
   if (state.tab === "chats" && state.activeConv){
     sb.from("messages").select("*").eq("conversation_id", state.activeConv.id)
       .order("created_at", { ascending: true }).limit(200)
@@ -636,6 +643,7 @@ setInterval(function(){
         if (res.data && state.activeConv){
           var sig = function(rows){ return rows.map(function(m){ return m.id + ":" + m.body; }).join("|"); };
           if (sig(res.data) !== sig(state.messages)){ state.messages = res.data; renderKeepMsgFocus(); loadMsgImages(); loadMsgVoices(); }
+          markChatSeen();
         }
       });
   } else if (state.tab === "feed"){
@@ -652,7 +660,7 @@ var state = {
   posts: [], feedLoading: true, feedError: "", openComments: null, comments: {},
   berry: null, berryFollowing: false, berryFollowedFromCard: false, berryDismissed: false, berryBusy: false,
   people: [], peopleFollowing: {}, peopleLoading: true, peopleError: "", peopleSearch: "",
-  conversations: [], localConvs: [], chatsLoading: true, chatsError: "", chatSearch: "", chatPeople: [],
+  conversations: [], localConvs: [], chatsLoading: true, chatsError: "", chatSearch: "", chatPeople: [], chatUnread: 0,
   activeConv: null, messages: [], msgDraft: "", msgReactPicker: null, msgReacting: {}, msgReplyTo: null,
   msgImage: null, msgImageBusy: false, msgSending: false, msgImageView: null,
   msgImages: {}, msgImagesLoading: {}, msgImagePostId: null,
@@ -1779,7 +1787,9 @@ function render(){
 function navHtml(){
   var tabs = [["feed","Feed","▦"],["chats","Chats","💬"],["calls","Calls","📞"],["people","People","👥"],["profile","Profile","👤"]];
   return '<nav class="bottomnav">' + tabs.map(function(t){
-    return '<button data-action="tab" data-tab="'+t[0]+'" class="'+(state.tab===t[0]?"active":"")+'"><span class="ic">'+t[2]+'</span>'+t[1]+'</button>';
+    return '<button data-action="tab" data-tab="'+t[0]+'" class="'+(state.tab===t[0]?"active":"")+'"><span class="ic">'+t[2]+'</span>'+t[1]
+      + (t[0] === "chats" && state.chatUnread ? '<span class="nav-unread" aria-label="'+state.chatUnread+' unread messages">'+(state.chatUnread > 9 ? "9+" : state.chatUnread)+'</span>' : '')
+      + '</button>';
   }).join("") + '</nav>';
 }
 
@@ -2125,7 +2135,7 @@ async function loadNotifications(){
   var mentionComments = ((res[5] || {}).data || []).filter(function(r){
     return !isMarkerComment(r.body) && !(r.post_id in myPosts) && mentionsMe(r.body); });
   var myMsgs = {};
-  (res[1].data || []).forEach(function(r){ if (!msgReaction(r.body)) myMsgs[r.id] = r.body; });
+  (res[1].data || []).forEach(function(r){ if (!isMsgMarker(r.body)) myMsgs[r.id] = r.body; });
   var msgReacts = [], seenReact = {};
   (res[2].data || []).forEach(function(r){
     var mr = msgReaction(r.body);
@@ -2873,11 +2883,11 @@ async function startConversationWith(otherId){
 }
 async function loadConversations(){
   if (state.session && state.session.local_only){
-    state.conversations = state.localConvs; state.chatsLoading = false; return state.conversations;
+    state.conversations = state.localConvs; state.chatsLoading = false; state.chatUnread = 0; return state.conversations;
   }
   var memberships = await sb.from("conversation_members").select("conversation_id").eq("user_id", state.me.id);
   var ids = (memberships.data || []).map(function(m){ return m.conversation_id; });
-  if (!ids.length){ state.conversations = state.localConvs; state.chatsLoading = false; return state.conversations; }
+  if (!ids.length){ state.conversations = state.localConvs; state.chatsLoading = false; state.chatUnread = 0; return state.conversations; }
   var all = await Promise.all([
     sb.from("conversations").select("*").in("id", ids),
     sb.from("conversation_members").select("conversation_id, profile:profiles!conversation_members_user_id_fkey(*)").in("conversation_id", ids),
@@ -2886,15 +2896,18 @@ async function loadConversations(){
   var members = all[1].data || [], msgs = all[2].data || [];
   var list = (all[0].data || []).map(function(c){
     var otherRow = members.find(function(m){ return m.conversation_id === c.id && m.profile && m.profile.id !== state.me.id; });
-    var last = msgs.find(function(m){ return m.conversation_id === c.id && !msgReaction(m.body); });
+    var convMsgs = msgs.filter(function(m){ return m.conversation_id === c.id; });
+    var last = convMsgs.find(function(m){ return !isMsgMarker(m.body); });
     return Object.assign({}, c, {
       other: otherRow ? otherRow.profile : null,
       last_message: last ? msgPreview(last.body) : null,
-      last_at: last ? last.created_at : c.created_at
+      last_at: last ? last.created_at : c.created_at,
+      unread: unreadInConv(convMsgs)
     });
   });
   list = state.localConvs.concat(list);
   list.sort(function(a,b){ return String(b.last_at).localeCompare(String(a.last_at)); });
+  state.chatUnread = list.reduce(function(n,c){ return n + (c.unread || 0); }, 0);
   state.conversations = list; state.chatsLoading = false;
   return list;
 }
@@ -2911,9 +2924,11 @@ function chatsHtml(){
   if (state.chatsLoading) h += '<p class="empty loading-state">Loading chats…</p>';
   else if (!state.conversations.length) h += '<p class="empty">No conversations yet.<br>Search a username above to start your first chat.</p>';
   h += state.conversations.map(function(c){
+    var un = c.unread || 0;
     return '<button class="chat-row" data-action="open-conv" data-id="'+c.id+'">'+avatarHtml(c.other)
       + '<div class="grow"><div class="chat-name">'+displayName(c.other)+badge(c.other)+'</div>'
-      + '<div class="chat-last">'+esc(c.last_message || "Say hello 👋")+'</div></div>'
+      + '<div class="chat-last'+(un ? " unread" : "")+'">'+esc(c.last_message || "Say hello 👋")+'</div></div>'
+      + (un ? '<span class="chat-unread" aria-label="'+un+' unread messages">'+(un > 9 ? "9+" : un)+'</span>' : '')
       + '<span class="chat-time">'+(c.last_at ? timeAgo(c.last_at) : "")+'</span></button>';
   }).join("");
   return h;
@@ -2933,10 +2948,12 @@ function conversationHtml(){
         + '<div class="post-meta">@'+esc((c.other && c.other.username) || "")+'</div></div>')
     + '</div>'
     + '<div class="messages" id="messages">';
-  var visible = state.messages.filter(function(m){ return !msgReaction(m.body); });
+  var visible = state.messages.filter(function(m){ return !isMsgMarker(m.body); });
+  var seenIdx = seenUpToIndex(visible), lastOwnIdx = -1;
+  visible.forEach(function(m, i){ if (m.sender_id === state.me.id) lastOwnIdx = i; });
   if (!visible.length) h += '<p class="empty">No messages yet. Say hello 👋<br>Tap 📷 to send a picture, or 🎙️ for a voice note.</p>';
-  else h += '<p class="note" style="text-align:center;padding:0 10px 4px">📷 picture · 🎙️ voice note · 😊 React or ↩️ Reply under any message · your own messages can be ✏️ edited or 🗑️ deleted</p>';
-  h += visible.map(function(m){
+  else h += '<p class="note" style="text-align:center;padding:0 10px 4px">📷 picture · 🎙️ voice note · 😊 React or ↩️ Reply under any message · ✓ sent, blue ✓✓ seen · your own messages can be ✏️ edited or 🗑️ deleted</p>';
+  h += visible.map(function(m, idx){
     var mine = m.sender_id === state.me.id;
     var reply = msgReply(m.body);
     var pic = msgImage(m.body);
@@ -2964,8 +2981,12 @@ function conversationHtml(){
         + '<span class="q-name">↩️ '+esc(reply.name)+'</span><span class="q-text">'+esc(reply.snippet)+'</span></button>'
       : '';
     return '<div class="msg-wrap '+(mine?"me":"them")+'" id="msg-'+esc(m.id)+'"><div class="bubble '+(mine?"me":"them")+(pic?" has-img":"")+'">'+quote+inner
-      + '<span class="t">'+clockTime(m.created_at)+(isEditedMsg(m.body) ? " · edited ✏️" : "")+(mine?" ✓✓":"")+'</span></div>'
-      + msgReactHtml(m) + msgEditHtml(m) + '</div>';
+      + '<span class="t">'+clockTime(m.created_at)+(isEditedMsg(m.body) ? " · edited ✏️" : "")
+      + (mine ? (idx <= seenIdx ? ' <span class="tick-seen" title="Seen">✓✓</span>' : ' <span title="Sent">✓</span>') : "")
+      + '</span></div>'
+      + msgReactHtml(m) + msgEditHtml(m)
+      + (mine && idx === lastOwnIdx && idx <= seenIdx ? '<div class="seen-line">✓✓ Seen</div>' : '')
+      + '</div>';
   }).join("");
   h += typingHtml();
   h += '</div>';
@@ -3076,7 +3097,7 @@ async function openConversation(conv){
   state.messages = []; render();
   var res = await sb.from("messages").select("*").eq("conversation_id", conv.id)
     .order("created_at", { ascending: true }).limit(200);
-  if (state.activeConv && state.activeConv.id === conv.id){ state.messages = res.data || []; render(); loadMsgImages(); loadMsgVoices(); }
+  if (state.activeConv && state.activeConv.id === conv.id){ state.messages = res.data || []; render(); loadMsgImages(); loadMsgVoices(); markChatSeen(); }
   if (msgChannel) sb.removeChannel(msgChannel);
   msgChannel = sb.channel("messages-" + conv.id)
     .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: "conversation_id=eq." + conv.id },
@@ -3088,7 +3109,7 @@ async function openConversation(conv){
             state.typingFrom = null;
             if (typingTimer){ clearTimeout(typingTimer); typingTimer = null; }
           }
-          if (state.activeConv && state.activeConv.id === conv.id){ renderKeepMsgFocus(); loadMsgImages(); loadMsgVoices(); }
+          if (state.activeConv && state.activeConv.id === conv.id){ renderKeepMsgFocus(); loadMsgImages(); loadMsgVoices(); markChatSeen(); }
         }
       })
     .on("broadcast", { event: "typing" }, function(payload){ onTypingBroadcast(conv.id, payload); })
@@ -3161,7 +3182,7 @@ function rebuildEditedMsgBody(m, text){
   else {
     core = text;
     if (msgReply(core)) core = "\u200b" + core;
-    else if (msgReaction(core) || msgImage(core) || msgVoice(core) || isEditedMsg(core)) core += "\u200b";
+    else if (msgReaction(core) || msgSeen(core) || msgImage(core) || msgVoice(core) || isEditedMsg(core)) core += "\u200b";
   }
   return prefix + core + MSG_EDITED_SUFFIX;
 }
@@ -3180,7 +3201,7 @@ function msgEditHtml(m){
 }
 function startEditMsg(id){
   var m = state.messages.find(function(x){ return String(x.id) === String(id); });
-  if (!m || m.sender_id !== state.me.id || msgReaction(m.body)) return;
+  if (!m || m.sender_id !== state.me.id || isMsgMarker(m.body)) return;
   state.msgDraft = val("msg-input") || state.msgDraft;
   state.editMsgId = String(id); state.editMsgText = editableMsgText(m);
   state.editMsgError = ""; state.deleteMsgArmId = null; state.msgReactPicker = null; state.msgNote = "";
@@ -3238,7 +3259,7 @@ async function saveEditMsg(id){
 async function deleteOwnMsg(id){
   if (state.deleteMsgBusyId) return;
   var m = state.messages.find(function(x){ return String(x.id) === String(id); });
-  if (!m || m.sender_id !== state.me.id || msgReaction(m.body)) return;
+  if (!m || m.sender_id !== state.me.id || isMsgMarker(m.body)) return;
   if (state.deleteMsgArmId !== String(id)){
     state.msgDraft = val("msg-input") || state.msgDraft;
     state.deleteMsgArmId = String(id); state.msgNote = ""; state.msgReactPicker = null;
@@ -3287,7 +3308,7 @@ function msgReplyPrefix(reply){
 }
 function startReply(id){
   var m = state.messages.find(function(x){ return String(x.id) === String(id); });
-  if (!m || msgReaction(m.body)) return;
+  if (!m || isMsgMarker(m.body)) return;
   var mine = m.sender_id === state.me.id;
   var name = mine ? "You"
     : ((state.activeConv && state.activeConv.other
@@ -3575,7 +3596,7 @@ async function sendMessage(){
     body = "[[LINKUP_MSG_IMG:" + state.msgImagePostId + "|" + encodeURIComponent(caption) + "]]";
   } else if (msgReply(body)){
     body = "\u200b" + body; /* typed reply marker stays a normal message */
-  } else if (msgReaction(body) || msgImage(body) || msgVoice(body) || isEditedMsg(body)){
+  } else if (msgReaction(body) || msgSeen(body) || msgImage(body) || msgVoice(body) || isEditedMsg(body)){
     body += "\u200b"; /* typed marker stays a normal message */
   }
   if (state.msgReplyTo) body = msgReplyPrefix(state.msgReplyTo) + body;
@@ -3680,7 +3701,7 @@ async function refreshMessages(){
   var convId = state.activeConv.id;
   var res = await sb.from("messages").select("*").eq("conversation_id", convId)
     .order("created_at", { ascending: true }).limit(200);
-  if (res.data && state.activeConv && state.activeConv.id === convId){ state.messages = res.data; loadMsgImages(); loadMsgVoices(); }
+  if (res.data && state.activeConv && state.activeConv.id === convId){ state.messages = res.data; loadMsgImages(); loadMsgVoices(); markChatSeen(); }
 }
 async function toggleMsgReaction(id, rid){
   if (!state.activeConv || state.msgReacting[id]
@@ -3724,6 +3745,98 @@ async function toggleMsgReaction(id, rid){
     await refreshMessages();
   }
   render();
+}
+
+/* ---------- Read receipts + unread badges ✓✓💬 ----------
+   Your messages show ✓ (sent) until the other person opens the
+   chat, then blue ✓✓, with a "✓✓ Seen" line under your last
+   message. Chats you have not opened show a red unread count in
+   the chat list (bold preview) and on the Chats tab. No schema
+   change: opening a chat stores one hidden-marker message row
+   [[LINKUP_MSG_SEEN:<lastMessageId>]] — same pattern as message
+   reactions. Marker rows never show as bubbles, never become the
+   chat-list preview and never notify; typing one yourself sends
+   it as a normal message. Device-local chats get no receipts
+   (nobody on the other end). If a receipt insert fails, ticks
+   honestly stay ✓ and the next refresh retries. */
+function msgSeen(body){
+  var m = String(body || "").match(/^\[\[LINKUP_MSG_SEEN:([A-Za-z0-9-]{1,80})\]\]$/);
+  return m ? { upTo: m[1] } : null;
+}
+function isMsgMarker(body){ return !!msgReaction(body) || !!msgSeen(body); }
+/* rows: one conversation, newest first. Unread = their visible
+   messages newer than my latest seen marker (all of them if I
+   have never opened the chat). */
+function unreadInConv(rows){
+  var seenAt = null;
+  for (var i = 0; i < rows.length; i++){
+    if (rows[i].sender_id === state.me.id && msgSeen(rows[i].body)){ seenAt = rows[i].created_at; break; }
+  }
+  return rows.filter(function(m){
+    return m.sender_id !== state.me.id && !isMsgMarker(m.body)
+      && (!seenAt || new Date(m.created_at) > new Date(seenAt));
+  }).length;
+}
+/* Index into the visible list up to which the other person has
+   seen my messages (-1 = none seen yet). */
+function seenUpToIndex(visible){
+  var markerAt = null;
+  state.messages.forEach(function(m){
+    if (m.sender_id !== state.me.id && msgSeen(m.body)
+        && (!markerAt || new Date(m.created_at) > new Date(markerAt))) markerAt = m.created_at;
+  });
+  if (!markerAt) return -1;
+  var idx = -1;
+  visible.forEach(function(m, i){
+    if (m.sender_id === state.me.id && new Date(m.created_at) <= new Date(markerAt)) idx = i;
+  });
+  return idx;
+}
+var seenMarking = {};
+async function markChatSeen(){
+  if (!state.me || !state.activeConv || state.activeConv.local_only) return;
+  var conv = state.activeConv;
+  if (conv.unread){ conv.unread = 0;
+    state.chatUnread = state.conversations.reduce(function(n,c){ return n + (c.unread || 0); }, 0); }
+  var lastOther = null;
+  for (var i = state.messages.length - 1; i >= 0; i--){
+    if (state.messages[i].sender_id !== state.me.id && !isMsgMarker(state.messages[i].body)){
+      lastOther = state.messages[i]; break;
+    }
+  }
+  if (!lastOther) return;
+  var covered = state.messages.some(function(m){
+    return m.sender_id === state.me.id && msgSeen(m.body)
+      && new Date(m.created_at) >= new Date(lastOther.created_at);
+  });
+  if (covered || seenMarking[conv.id] === String(lastOther.id)) return;
+  seenMarking[conv.id] = String(lastOther.id);
+  var res = await sb.from("messages")
+    .insert({ conversation_id: conv.id, sender_id: state.me.id,
+      body: "[[LINKUP_MSG_SEEN:" + lastOther.id + "]]" }).select().single();
+  if (res.error || !res.data){ delete seenMarking[conv.id]; return; }
+  if (state.activeConv && state.activeConv.id === conv.id
+      && !state.messages.some(function(m){ return m.id === res.data.id; }))
+    state.messages.push(res.data);
+}
+async function loadChatUnread(){
+  if (!state.me || (state.session && state.session.local_only)) return;
+  var memberships = await sb.from("conversation_members").select("conversation_id").eq("user_id", state.me.id);
+  var ids = (memberships.data || []).map(function(m){ return m.conversation_id; });
+  if (!ids.length){ if (state.chatUnread){ state.chatUnread = 0; } return; }
+  var res = await sb.from("messages").select("*").in("conversation_id", ids)
+    .order("created_at", { ascending: false }).limit(200);
+  if (res.error || !res.data) return;
+  var total = 0;
+  ids.forEach(function(id){
+    total += unreadInConv(res.data.filter(function(m){ return m.conversation_id === id; }));
+  });
+  if (total === state.chatUnread) return;
+  state.chatUnread = total;
+  if (state.tab === "chats" && !state.activeConv) loadConversations().then(render);
+  else if (state.tab === "people" || state.tab === "calls") render();
+  else if (state.tab === "feed" && !state.composerText && !state.composerImage
+      && !state.storyOpen && !state.storyViewer && !state.editPostId) render();
 }
 
 /* ---------- Calls / Profile ---------- */
@@ -3809,7 +3922,7 @@ async function saveProfile(){
 function enterApp(){
   state.tab = "feed"; /* Feed first, like Instagram */
   loadSavedIds(); loadFeedMode(); loadTheme(); loadStorySeen(); readSharedPostParam(); render();
-  loadBerrySuggestion(); loadFeed().then(maybeOpenSharedPost); loadStories(); loadNotifications(); loadFollowingIds();
+  loadBerrySuggestion(); loadFeed().then(maybeOpenSharedPost); loadStories(); loadNotifications(); loadFollowingIds(); loadChatUnread();
   if (feedChannel) sb.removeChannel(feedChannel);
   feedChannel = sb.channel("feed-live")
     .on("postgres_changes", { event: "*", schema: "public", table: "posts" }, function(){ loadFeed(); loadStories(); })
