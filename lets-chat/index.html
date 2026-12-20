@@ -474,6 +474,15 @@ html[data-theme="light"] .pinned-badge{background:rgba(232,54,79,.08)}
 .profile-note small{display:block;color:var(--muted);font-size:11.5px;font-weight:650;margin-top:3px}
 .people-note{display:block;color:#ff8fa3;font-size:13px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
 html[data-theme="light"] .note-prompt{background:rgba(0,0,0,.05);border-color:rgba(0,0,0,.12)}
+/* ---------- Comment reactions 💬❤️ ---------- */
+.comments-hint{font-size:12.5px;color:var(--muted);margin:0}
+.cmt-reactions{display:flex;gap:5px;flex-wrap:wrap;margin-top:7px}
+.cmt-react-btn{display:flex;align-items:center;gap:4px;padding:4px 9px;border-radius:999px;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.09);font-size:14px;line-height:1.25;color:var(--muted)}
+.cmt-react-btn .rc{font-size:12px;font-weight:800}
+.cmt-react-btn.mine{background:linear-gradient(90deg,rgba(232,54,79,.85),rgba(123,47,247,.85));border-color:transparent;color:#fff;box-shadow:var(--glow)}
+.cmt-react-btn:disabled{opacity:.5}
+.cmt-react-error{font-size:13px;color:#ff8fa3;margin:0}
+html[data-theme="light"] .cmt-react-btn{background:rgba(0,0,0,.04);border-color:rgba(0,0,0,.09)}
 </style>
 </head>
 <body>
@@ -697,6 +706,7 @@ var state = {
   authForm: { username: "", email: "" },
   tab: "feed",
   posts: [], feedLoading: true, feedError: "", openComments: null, comments: {},
+  commentDraft: "", commentReacting: {}, commentReactError: "",
   berry: null, berryFollowing: false, berryFollowedFromCard: false, berryDismissed: false, berryBusy: false,
   people: [], peopleFollowing: {}, peopleLoading: true, peopleError: "", peopleSearch: "",
   conversations: [], localConvs: [], chatsLoading: true, chatsError: "", chatSearch: "", chatPeople: [], chatUnread: 0,
@@ -1268,7 +1278,11 @@ function reactionId(body){
   var m = String(body || "").match(/^\[\[LINKUP_REACT:(love|fire|laugh|wow|clap)\]\]$/);
   return m ? m[1] : null;
 }
-function isMarkerComment(body){ return voteIndex(body) > -1 || !!reactionId(body); }
+function commentReaction(body){
+  var m = String(body || "").match(/^\[\[LINKUP_CMT_REACT:([A-Za-z0-9-]{1,80}):(love|fire|laugh|wow|clap)\]\]$/);
+  return m ? { target: m[1], rid: m[2] } : null;
+}
+function isMarkerComment(body){ return voteIndex(body) > -1 || !!reactionId(body) || !!commentReaction(body); }
 function reactionEmoji(id){
   var r = REACTIONS.find(function(x){ return x.id === id; });
   return r ? r.emoji : "❤️";
@@ -1402,6 +1416,88 @@ async function reactToPost(id, rid){
   delete state.reacting[id];
   if (res.error){ loadFeed(); loadStories(); if (state.tab === "saved") loadSavedPosts(); }
   else { render(); if (state.storyViewer) scheduleStoryAdvance(); }
+}
+/* ---------- Comment reactions 💬❤️ ----------
+   One emoji reaction per person per comment, stored as a comment
+   row [[LINKUP_CMT_REACT:<commentId>:<reactionId>]] on the same
+   post (same no-schema-change pattern as post reactions).
+   Latest per person wins; tapping yours again removes it.
+   Marker rows are filtered out of comments/comment counts, and
+   the comment's author gets a notification. */
+function commentReactionsFor(rows, commentId){
+  var counts = {}, mine = null, total = 0, latest = {};
+  REACTIONS.forEach(function(x){ counts[x.id] = 0; });
+  (rows || []).filter(function(x){
+      var cr = commentReaction(x.body);
+      return cr && String(cr.target) === String(commentId);
+    })
+    .sort(function(a,b){ return new Date(a.created_at) - new Date(b.created_at); })
+    .forEach(function(x){ latest[x.author_id] = commentReaction(x.body).rid; });
+  Object.keys(latest).forEach(function(uid){
+    counts[latest[uid]]++; total++;
+    if (state.me && uid === state.me.id) mine = latest[uid];
+  });
+  return { counts: counts, total: total, mine: mine };
+}
+function commentReactionsHtml(post, c, rows){
+  var r = commentReactionsFor(rows, c.id);
+  var busy = !!state.commentReacting[String(c.id)];
+  return '<div class="cmt-reactions" role="group" aria-label="React to this comment">'
+    + REACTIONS.map(function(x){
+        var n = r.counts[x.id] || 0, mine = r.mine === x.id;
+        return '<button class="cmt-react-btn'+(mine ? " mine" : "")+'" data-action="comment-react" data-id="'+post.id
+          +'" data-comment="'+c.id+'" data-react="'+x.id+'" aria-pressed="'+mine+'" '+(busy ? "disabled " : "")
+          +'aria-label="'+(mine ? "Remove your " : "React to this comment with ") + x.label + ' ' + x.emoji + '">'
+          + x.emoji + (n ? '<span class="rc">'+n+'</span>' : '') + '</button>';
+      }).join("") + '</div>';
+}
+async function toggleCommentReaction(postId, commentId, rid){
+  var key = String(commentId);
+  if (state.commentReacting[key] || !REACTIONS.some(function(x){ return x.id === rid; })) return;
+  var rows = state.comments[postId] || [];
+  var target = rows.find(function(c){ return String(c.id) === key && !isMarkerComment(c.body); });
+  if (!target) return;
+  var prev = commentReactionsFor(rows, commentId).mine;
+  var next = (prev === rid) ? null : rid;
+  var snapshot = rows.slice();
+  var draftEl = document.getElementById("comment-input");
+  if (draftEl) state.commentDraft = draftEl.value;
+  state.comments[postId] = rows.filter(function(x){
+    var cr = commentReaction(x.body);
+    return !(cr && String(cr.target) === key && x.author_id === state.me.id);
+  });
+  if (next) state.comments[postId].push({
+    id: "local-cmt-react-" + Date.now(), post_id: postId, author_id: state.me.id,
+    body: "[[LINKUP_CMT_REACT:" + commentId + ":" + next + "]]",
+    created_at: new Date().toISOString(), author: state.me
+  });
+  state.commentReactError = "";
+  if (String(postId).indexOf("local-") === 0 || key.indexOf("local-") === 0){ render(); return; }
+  state.commentReacting[key] = true; render();
+  var failed = false;
+  var old = await sb.from("post_comments").select("id,body").eq("post_id", postId).eq("author_id", state.me.id);
+  if (old.error) failed = true;
+  var mineRows = (old.data || []).filter(function(x){
+    var cr = commentReaction(x.body);
+    return cr && String(cr.target) === key;
+  });
+  for (var i = 0; i < mineRows.length && !failed; i++){
+    var del = await sb.from("post_comments").delete().eq("id", mineRows[i].id);
+    if (del.error) failed = true;
+  }
+  if (!failed && next){
+    var ins = await sb.from("post_comments").insert({
+      post_id: postId, author_id: state.me.id,
+      body: "[[LINKUP_CMT_REACT:" + commentId + ":" + next + "]]"
+    });
+    if (ins.error) failed = true;
+  }
+  delete state.commentReacting[key];
+  if (failed){
+    state.comments[postId] = snapshot;
+    state.commentReactError = "That reaction did not save — check your connection and tap again. Nothing was faked.";
+  }
+  render();
 }
 /* ---------- Stories ✨ (24 hours) ----------
    A story is a real post whose body ends with a hidden marker
@@ -2321,14 +2417,19 @@ function postHtml(post, rank){
         : '')
     + '</div>';
   if (state.openComments === post.id){
-    s += '<div class="comments">' + (state.comments[post.id] || []).filter(function(c){ return !isMarkerComment(c.body); }).map(function(c){
+    var cmtRows = state.comments[post.id] || [];
+    var realCmts = cmtRows.filter(function(c){ return !isMarkerComment(c.body); });
+    s += '<div class="comments">'
+    + (realCmts.length ? '<p class="comments-hint">💬 Tap an emoji under a comment to react to it</p>' : '')
+    + realCmts.map(function(c){
       return '<div class="comment">'
         + (c.author && c.author.id
           ? '<button class="author-link comment-author" data-action="view-profile" data-id="'+c.author.id+'" aria-label="View @'+esc(c.author.username||"")+' profile">'+avatarHtml(c.author,"sm")+'<b>'+displayName(c.author)+badge(c.author,14)+'</b></button>'
           : avatarHtml(c.author,"sm")+'<b>'+displayName(c.author)+badge(c.author,14)+'</b>')
-        + '<p class="grow">'+richText(c.body)+'</p></div>';
+        + '<div class="grow"><p>'+richText(c.body)+'</p>' + commentReactionsHtml(post, c, cmtRows) + '</div></div>';
     }).join("")
-    + '<div class="comment-form"><input id="comment-input" placeholder="Write a comment… (@ to mention)" maxlength="1000">'
+    + (state.commentReactError ? '<p class="cmt-react-error">'+esc(state.commentReactError)+'</p>' : '')
+    + '<div class="comment-form"><input id="comment-input" placeholder="Write a comment… (@ to mention)" maxlength="1000" value="'+esc(state.commentDraft)+'">'
     + '<button class="send-btn" data-action="add-comment" data-id="'+post.id+'">Send</button></div></div>';
   }
   return s + '</article>';
@@ -2482,7 +2583,11 @@ async function loadNotifications(){
     sb.from("post_comments").select("post_id,author_id,body,created_at").neq("author_id", state.me.id)
       .ilike("body", "@" + state.me.username).order("created_at", { ascending: false }).limit(30),
     sb.from("messages").select("sender_id,body,created_at").neq("sender_id", state.me.id)
-      .ilike("body", "LINKUP_MSG_REPLY").order("created_at", { ascending: false }).limit(50)];
+      .ilike("body", "LINKUP_MSG_REPLY").order("created_at", { ascending: false }).limit(50),
+    sb.from("post_comments").select("id,post_id,body").eq("author_id", state.me.id)
+      .order("created_at", { ascending: false }).limit(100),
+    sb.from("post_comments").select("post_id,author_id,body,created_at").neq("author_id", state.me.id)
+      .ilike("body", "LINKUP_CMT_REACT").order("created_at", { ascending: false }).limit(50)];
   if (ids.length){
     jobs.push(sb.from("post_likes").select("post_id,user_id,created_at").in("post_id", ids)
       .neq("user_id", state.me.id).order("created_at", { ascending: false }).limit(30));
@@ -2490,8 +2595,8 @@ async function loadNotifications(){
       .neq("author_id", state.me.id).order("created_at", { ascending: false }).limit(30));
   }
   var res = await Promise.all(jobs);
-  var follows = res[0].data || [], likes = ids.length ? (res[7].data || []) : [],
-      comments = ids.length ? (res[8].data || []) : [];
+  var follows = res[0].data || [], likes = ids.length ? (res[9].data || []) : [],
+      comments = ids.length ? (res[10].data || []) : [];
   var mentionPosts = ((res[4] || {}).data || []).filter(function(r){
     return !isStoryPost(r) && !isChatImagePost(r) && mentionsMe(cleanBody(r.body)); });
   var mentionComments = ((res[5] || {}).data || []).filter(function(r){
@@ -2515,6 +2620,20 @@ async function loadNotifications(){
     var rp = msgReply(r.body); return rp && (rp.target in myMsgs);
   });
   msgReplies.forEach(function(r){ actorIds[r.sender_id] = 1; });
+  var myComments = {};
+  ((res[7] || {}).data || []).forEach(function(r){
+    if (!isMarkerComment(r.body)) myComments[r.id] = r;
+  });
+  var cmtReacts = [], seenCmtReact = {};
+  ((res[8] || {}).data || []).forEach(function(r){
+    var cr = commentReaction(r.body);
+    if (!cr || !(cr.target in myComments)) return;
+    var k = r.author_id + ":" + cr.target;
+    if (seenCmtReact[k]) return; seenCmtReact[k] = 1;
+    cmtReacts.push({ author_id: r.author_id, rid: cr.rid, at: r.created_at,
+      postId: myComments[cr.target].post_id, snippet: myComments[cr.target].body });
+  });
+  cmtReacts.forEach(function(r){ actorIds[r.author_id] = 1; });
   /* jobs order: follows, myMsgs, msgReacts, quotes, [likes, comments] */
   var quoteReposts = (res[3] || {}).data || [];
   quoteReposts = quoteReposts.filter(function(r){
@@ -2537,6 +2656,7 @@ async function loadNotifications(){
   comments.forEach(function(r){ if (!actors[r.author_id]) return;
     if (voteIndex(r.body) > -1) events.push({ kind: "comment", icon: "📊", actor: actors[r.author_id],
       at: r.created_at, postId: r.post_id, text: "voted on your poll", snippet: snippet(myPosts[r.post_id]) });
+    else if (commentReaction(r.body)) { /* comment reactions notify the comment author below, not the post author */ }
     else if (reactionId(r.body)) events.push({ kind: myStories[r.post_id] ? "story" : "comment", icon: reactionEmoji(reactionId(r.body)), actor: actors[r.author_id],
       at: r.created_at, postId: r.post_id, text: "reacted " + reactionEmoji(reactionId(r.body)) + (myStories[r.post_id] ? " to your story" : " to your post"), snippet: snippet(myPosts[r.post_id]) });
     else events.push({ kind: myStories[r.post_id] ? "story" : "comment", icon: "💬", actor: actors[r.author_id],
@@ -2552,6 +2672,9 @@ async function loadNotifications(){
   msgReacts.forEach(function(r){ if (actors[r.sender_id]) events.push({ kind: "msgreact", icon: reactionEmoji(r.rid),
     actor: actors[r.sender_id], at: r.at, postId: null,
     text: "reacted " + reactionEmoji(r.rid) + " to your message", snippet: snippet(msgPreview(r.snippet)) }); });
+  cmtReacts.forEach(function(r){ if (actors[r.author_id]) events.push({ kind: "comment", icon: reactionEmoji(r.rid),
+    actor: actors[r.author_id], at: r.at, postId: r.postId,
+    text: "reacted " + reactionEmoji(r.rid) + " to your comment", snippet: snippet(r.snippet) }); });
   msgReplies.forEach(function(r){ if (actors[r.sender_id]) events.push({ kind: "msgreact", icon: "↩️",
     actor: actors[r.sender_id], at: r.created_at, postId: null,
     text: "replied to your message", snippet: snippet(msgPreview(r.body)) }); });
@@ -2904,8 +3027,8 @@ async function toggleLike(id){
   else await sb.from("post_likes").insert({ post_id: id, user_id: state.me.id });
 }
 async function showComments(id){
-  if (state.openComments === id){ state.openComments = null; render(); return; }
-  state.openComments = id; render();
+  if (state.openComments === id){ state.openComments = null; state.commentDraft = ""; state.commentReactError = ""; render(); return; }
+  state.openComments = id; state.commentDraft = ""; state.commentReactError = ""; render();
   if (String(id).indexOf("local-") === 0) return;
   var res = await sb.from("post_comments").select("*, author:profiles!post_comments_author_id_fkey(*)")
     .eq("post_id", id).order("created_at", { ascending: true });
@@ -2914,6 +3037,7 @@ async function showComments(id){
 }
 async function addComment(id){
   var body = val("comment-input").trim(); if (!body) return;
+  state.commentDraft = "";
   if (isMarkerComment(body)) body = body + " "; /* typed markers stay plain text, never fake votes/reactions */
   var res = String(id).indexOf("local-") === 0
     ? { error: { message: "local post" } }
@@ -4432,6 +4556,7 @@ app.addEventListener("click", function(e){
   else if (action === "like") toggleLike(id);
   else if (action === "comments") showComments(id);
   else if (action === "add-comment") addComment(id);
+  else if (action === "comment-react") toggleCommentReaction(id, btn.getAttribute("data-comment"), btn.getAttribute("data-react"));
   else if (action === "dismiss-berry"){
     state.berryDismissed = true;
     safeStorage.setItem("lets-chat:dismissed-berry-suggestion:" + state.me.id, "1"); render();
@@ -4549,7 +4674,7 @@ app.addEventListener("input", function(e){
     if (state.composerHint){ state.composerHint = ""; var h = document.getElementById("composer-hint"); if (h) h.remove(); }
     updateMentionPicker(e.target);
   }
-  if (e.target.id === "comment-input") updateMentionPicker(e.target);
+  if (e.target.id === "comment-input"){ state.commentDraft = e.target.value; updateMentionPicker(e.target); }
   if (e.target.id === "story-text"){
     state.storyText = e.target.value;
     if (state.storyHint){ state.storyHint = ""; var sh = document.getElementById("story-hint"); if (sh) sh.remove(); }
