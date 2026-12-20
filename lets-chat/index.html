@@ -352,6 +352,20 @@ html[data-theme="light"] .msg-react-picker{border-color:rgba(0,0,0,.1)}
 .post-actions{flex-wrap:wrap}
 html[data-theme="light"] .quote-card{background:rgba(0,0,0,.03)}
 html[data-theme="light"] .quote-text{color:#262633}
+/* ---------- Edit / delete your own posts ✏️🗑️ ---------- */
+.post-actions .own-btn{border:1px dashed rgba(255,255,255,.22)}
+.post-actions .delete-btn.armed{background:linear-gradient(90deg,rgba(232,54,79,.9),rgba(180,20,50,.9));color:#fff;border-color:transparent}
+.edit-post-box{margin:4px 0 10px;padding:12px;border-radius:16px;background:rgba(255,255,255,.04);border:1px solid rgba(123,47,247,.45)}
+.edit-post-box textarea{width:100%;min-height:84px;resize:vertical;border-radius:12px;padding:11px 12px;background:var(--panel2);color:var(--text);border:1px solid rgba(255,255,255,.14);font:inherit;font-size:15px;line-height:1.5;box-sizing:border-box}
+.edit-post-note{font-size:12.5px;color:var(--muted);margin:8px 2px 0}
+.edit-post-error{font-size:13px;color:#ff8fa3;margin:8px 2px 0}
+.edit-post-row{display:flex;gap:8px;justify-content:flex-end;margin-top:10px}
+.edit-post-row button{padding:9px 18px;border-radius:999px;font-weight:750}
+.edit-save-btn{background:var(--grad);color:#fff;box-shadow:var(--glow)}
+.edit-save-btn:disabled{opacity:.45;box-shadow:none}
+.edit-cancel-btn{background:rgba(255,255,255,.06);color:var(--muted)}
+html[data-theme="light"] .edit-post-box{background:rgba(0,0,0,.03)}
+html[data-theme="light"] .post-actions .own-btn{border-color:rgba(0,0,0,.18)}
 </style>
 </head>
 <body>
@@ -549,7 +563,7 @@ setInterval(function(){
       });
   } else if (state.tab === "feed"){
     var c = document.getElementById("composer");
-    if ((!c || !c.value) && !state.composerText && !state.composerImage && !state.storyOpen && !state.storyViewer){ loadFeed(); loadStories(); }
+    if ((!c || !c.value) && !state.composerText && !state.composerImage && !state.storyOpen && !state.storyViewer && !state.editPostId){ loadFeed(); loadStories(); }
   }
 }, 6000);
 
@@ -581,7 +595,9 @@ var state = {
   viewProfile: null, viewPosts: [], viewLoading: false, viewError: "",
   viewCounts: { posts: 0, followers: 0, following: 0 },
   viewFollowing: false, viewFollowsMe: false, viewReturn: null,
-  quotePost: null
+  quotePost: null,
+  editPostId: null, editPostText: "", editPostBusy: false, editPostError: "",
+  deleteArmId: null, deleteBusyId: null, postNote: ""
 };
 var feedChannel = null, msgChannel = null, badgeSeq = 0;
 
@@ -750,7 +766,141 @@ function cleanBody(body){
   var quote = parseQuote(text);
   if (quote) text = quote.text;
   var poll = parsePoll(text);
-  return poll ? poll.question : text;
+  text = poll ? poll.question : text;
+  return text.replace(/\n?\[\[LINKUP_EDITED\]\]\s*$/, "").trim();
+}
+/* ---------- Edit / delete your own posts ✏️🗑️ ----------
+   Editing rewrites the post row's body and stamps a hidden
+   [[LINKUP_EDITED]] marker (shown as "· edited ✏️"); poll and
+   quote-repost markers are preserved untouched, so votes and the
+   quoted card survive an edit. Deleting removes the row for
+   everyone after a confirming second tap. No schema change. */
+function postMarkerSuffix(body){
+  var text = String(body || ""), m;
+  if (parseQuote(text) && (m = text.match(/\n?(\[\[LINKUP_QUOTE:[^\]]+\]\])\s*$/)))
+    return "\n" + m[1];
+  if (parsePoll(text) && (m = text.match(/\n?(\[\[LINKUP_POLL:[^\]]+\]\])\s*$/)))
+    return "\n" + m[1];
+  return "";
+}
+function isEditedPost(body){
+  var text = String(body || ""), suffix = postMarkerSuffix(text);
+  if (suffix) text = text.slice(0, text.length - suffix.length);
+  return /\n?\[\[LINKUP_EDITED\]\]\s*$/.test(text);
+}
+function editablePostText(post){
+  var text = cleanBody(post.body);
+  return text === "📷" ? "" : text;
+}
+function rebuildEditedBody(post, newText){
+  var text = String(newText || "").trim();
+  if (parseStory(text) || parseQuote(text) || parsePoll(text)
+      || text.indexOf("[[LINKUP_EDITED]]") > -1)
+    text += "\u200b"; /* typed markers stay plain text */
+  var suffix = postMarkerSuffix(post.body);
+  if (!text && postImageUrl(post) && !suffix) text = "📷";
+  return (text ? text + "\n" : "") + "[[LINKUP_EDITED]]" + suffix;
+}
+function findPostCopies(id){
+  var copies = [];
+  [state.posts, state.savedPosts, state.explorePosts, state.viewPosts].forEach(function(list){
+    var found = list.find(function(x){ return String(x.id) === String(id); });
+    if (found && copies.indexOf(found) === -1) copies.push(found);
+  });
+  return copies;
+}
+function startEditPost(id){
+  var post = findPostCopies(id)[0];
+  if (!post || post.author_id !== state.me.id) return;
+  state.editPostId = String(id);
+  state.editPostText = editablePostText(post);
+  state.editPostError = ""; state.deleteArmId = null; state.postNote = "";
+  render();
+  var ta = document.getElementById("edit-post-input");
+  if (ta){ ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
+}
+function cancelEditPost(){
+  state.editPostId = null; state.editPostText = ""; state.editPostError = "";
+  render();
+}
+async function saveEditPost(id){
+  if (state.editPostBusy) return;
+  var post = findPostCopies(id)[0];
+  if (!post || post.author_id !== state.me.id) return;
+  var text = (val("edit-post-input") || state.editPostText || "").trim();
+  state.editPostText = text;
+  if (!text && !postImageUrl(post) && !parseQuote(post.body)){
+    state.editPostError = parsePoll(post.body)
+      ? "Your poll still needs a question — write one, or cancel."
+      : "A post cannot be empty — write something, or cancel (🗑️ Delete removes it).";
+    render(); return;
+  }
+  var newBody = rebuildEditedBody(post, text);
+  if (newBody.length > 2600){
+    state.editPostError = "That edit is too long — shorten it and tap Save again.";
+    render(); return;
+  }
+  state.editPostBusy = true; state.editPostError = ""; render();
+  var res = await sb.from("posts").update({ body: newBody })
+    .eq("id", id).eq("author_id", state.me.id).select().single();
+  state.editPostBusy = false;
+  if (res.error || !res.data){
+    state.editPostError = "Edit did not save"
+      + (res.error ? " (" + res.error.message + ")" : "")
+      + " — your text is still here, check your connection and tap Save again.";
+    render(); return;
+  }
+  findPostCopies(id).forEach(function(copy){
+    copy.body = newBody;
+    if (copy.poll) copy.poll.question = text;
+  });
+  state.editPostId = null; state.editPostText = "";
+  state.postNote = "Post updated ✓ It now shows “edited ✏️”.";
+  render();
+}
+async function deleteOwnPost(id){
+  if (state.deleteBusyId) return;
+  var post = findPostCopies(id)[0];
+  if (!post || post.author_id !== state.me.id) return;
+  if (state.deleteArmId !== String(id)){
+    state.deleteArmId = String(id); state.postNote = "";
+    render(); return;
+  }
+  state.deleteBusyId = String(id); render();
+  var res = await sb.from("posts").delete()
+    .eq("id", id).eq("author_id", state.me.id).select();
+  if (res.error){
+    /* Likes/comments may block the delete: clear them, retry once. */
+    await sb.from("post_comments").delete().eq("post_id", id);
+    await sb.from("post_likes").delete().eq("post_id", id);
+    res = await sb.from("posts").delete()
+      .eq("id", id).eq("author_id", state.me.id).select();
+  }
+  state.deleteBusyId = null; state.deleteArmId = null;
+  if (res.error || !res.data || !res.data.length){
+    state.postNote = "Could not delete that post"
+      + (res.error ? " (" + res.error.message + ")" : "")
+      + " — it is still live. Try again.";
+    render(); return;
+  }
+  [state.posts, state.savedPosts, state.explorePosts, state.viewPosts].forEach(function(list){
+    for (var i = list.length - 1; i >= 0; i--)
+      if (String(list[i].id) === String(id)) list.splice(i, 1);
+  });
+  if (isSaved(id)){
+    state.savedIds = state.savedIds.filter(function(x){ return x !== String(id); });
+    persistSavedIds();
+  }
+  delete state.comments[id];
+  if (state.openComments === id) state.openComments = null;
+  if (state.highlightPostId === id) state.highlightPostId = null;
+  if (state.quotePost && state.quotePost.origId === String(id)) state.quotePost = null;
+  if (state.editPostId === String(id)){ state.editPostId = null; state.editPostText = ""; }
+  if (state.viewProfile && state.viewProfile.id === state.me.id && state.viewCounts.posts > 0)
+    state.viewCounts.posts--;
+  state.postNote = "Post deleted ✓ It is gone for everyone.";
+  render();
+  loadCounts();
 }
 function voteIndex(body){
   var m = String(body || "").match(/^\[\[LINKUP_VOTE:([0-3])\]\]$/);
@@ -1465,9 +1615,17 @@ function postHtml(post, rank){
     + (a.id ? '<button class="author-link" data-action="view-profile" data-id="'+a.id+'" aria-label="View @'+esc(a.username||"")+' profile">' : '<span class="author-link">')
     + avatarHtml(a)+'<span class="grow">'
     + '<span class="post-name">'+displayName(a)+badge(a)+'</span>'
-    + '<span class="post-meta" style="display:block">@'+esc(a.username||"")+' · '+timeAgo(post.created_at)+'</span></span>'
+    + '<span class="post-meta" style="display:block">@'+esc(a.username||"")+' · '+timeAgo(post.created_at)+(isEditedPost(post.body) ? ' · edited ✏️' : '')+'</span></span>'
     + (a.id ? '</button>' : '</span>') + '</div>'
-    + ((cleanBody(post.body) && !(img && post.body === "📷")) ? '<p class="post-body">'+richText(cleanBody(post.body))+'</p>' : '')
+    + (state.editPostId === String(post.id)
+        ? '<div class="edit-post-box"><textarea id="edit-post-input" maxlength="2000" aria-label="Edit your post">'+esc(state.editPostText)+'</textarea>'
+          + (parsePoll(post.body) ? '<p class="edit-post-note">📊 Poll options stay the same — you are editing the question.</p>' : '')
+          + (parseQuote(post.body) ? '<p class="edit-post-note">🔁 The quoted card stays — you are editing your comment above it.</p>' : '')
+          + (state.editPostError ? '<p class="edit-post-error">'+esc(state.editPostError)+'</p>' : '')
+          + '<div class="edit-post-row"><button class="edit-cancel-btn" data-action="edit-post-cancel">Cancel</button>'
+          + '<button class="edit-save-btn" data-action="edit-post-save" data-id="'+post.id+'" '+(state.editPostBusy ? "disabled" : "")+'>'
+          + (state.editPostBusy ? "Saving…" : "Save ✓")+'</button></div></div>'
+        : ((cleanBody(post.body) && !(img && cleanBody(post.body) === "📷")) ? '<p class="post-body">'+richText(cleanBody(post.body))+'</p>' : ''))
     + (img ? '<img class="post-img" src="'+esc(img)+'" alt="Post picture" loading="lazy">' : '')
     + pollHtml(post)
     + (parseQuote(post.body) ? quoteCardHtml(parseQuote(post.body), true) : '')
@@ -1478,6 +1636,14 @@ function postHtml(post, rank){
     + '<button class="repost-btn" data-action="quote-repost" data-id="'+post.id+'" aria-label="Repost this post with your comment">🔁 Repost</button>'
     + '<button class="share-btn" data-action="share-post" data-id="'+post.id+'" aria-label="Share this post">🔗 Share</button>'
     + '<button class="save-btn'+(saved?" saved":"")+'" data-action="save-toggle" data-id="'+post.id+'" aria-label="'+(saved?"Remove from saved posts":"Save this post")+'">'+(saved?"🔖 Saved ✓":"🔖 Save")+'</button>'
+    + ((state.me && post.author_id === state.me.id && String(post.id).indexOf("local-") !== 0)
+        ? '<button class="own-btn" data-action="edit-post" data-id="'+post.id+'" aria-label="Edit your post">✏️ Edit</button>'
+          + '<button class="own-btn delete-btn'+(state.deleteArmId === String(post.id) ? " armed" : "")+'" data-action="delete-post" data-id="'+post.id+'" '
+          + (state.deleteBusyId === String(post.id) ? "disabled " : "")
+          + 'aria-label="Delete your post">'
+          + (state.deleteBusyId === String(post.id) ? "Deleting…"
+             : state.deleteArmId === String(post.id) ? "🗑️ Delete? Tap again" : "🗑️ Delete")+'</button>'
+        : '')
     + '</div>';
   if (state.openComments === post.id){
     s += '<div class="comments">' + (state.comments[post.id] || []).filter(function(c){ return !isMarkerComment(c.body); }).map(function(c){
@@ -1508,7 +1674,7 @@ async function loadFollowingIds(){
   state.followingIds = {};
   (res.data || []).forEach(function(f){ state.followingIds[f.following_id] = true; });
   state.followingLoaded = true;
-  if (state.tab === "feed" && state.feedMode === "following" && !state.composerText && !state.storyOpen && !state.storyViewer) render();
+  if (state.tab === "feed" && state.feedMode === "following" && !state.composerText && !state.storyOpen && !state.storyViewer && !state.editPostId) render();
 }
 function visiblePosts(){
   if (state.feedMode === "following")
@@ -1542,6 +1708,7 @@ function feedHtml(){
     + (state.notifUnread ? '<span class="bell-count">'+(state.notifUnread > 9 ? "9+" : state.notifUnread)+'</span>' : '')
     + '</button></div></div>'
     + shareBannerHtml()
+    + (state.postNote ? '<p class="note" style="text-align:center">'+esc(state.postNote)+'</p>' : '')
     + storyRailHtml()
     + storyEditorHtml()
     + suggestedHtml()
@@ -1581,7 +1748,7 @@ function feedHtml(){
 async function loadFeed(){
   var res = await sb.from("posts").select("*, author:profiles!posts_author_id_fkey(*)")
     .order("created_at", { ascending: false }).limit(80);
-  if (res.error){ state.feedError = friendlyAuthError(res.error.message, "posts save on this device until database permissions are opened"); state.feedLoading = false; if (state.tab==="feed" && !state.storyOpen && !state.storyViewer) render(); return; }
+  if (res.error){ state.feedError = friendlyAuthError(res.error.message, "posts save on this device until database permissions are opened"); state.feedLoading = false; if (state.tab==="feed" && !state.storyOpen && !state.storyViewer && !state.editPostId) render(); return; }
   var rows = (res.data || []).filter(function(r){ return !isStoryPost(r); }), ids = rows.map(function(r){ return r.id; });
   var likes = [], commentRows = [];
   if (ids.length){
@@ -1596,7 +1763,7 @@ async function loadFeed(){
   /* Keep device-local test posts across refreshes. */
   state.posts = prevLocal.concat(state.posts);
   state.feedLoading = false;
-  if (state.tab === "feed" && !document.getElementById("composer")?.value && !state.composerText && !state.composerImage && !state.storyOpen && !state.storyViewer) render();
+  if (state.tab === "feed" && !document.getElementById("composer")?.value && !state.composerText && !state.composerImage && !state.storyOpen && !state.storyViewer && !state.editPostId) render();
   else if (state.tab === "feed" && state.posts.length) { /* keep typing; refresh on next visit */ }
 }
 async function loadBerrySuggestion(){
@@ -1694,7 +1861,7 @@ async function loadNotifications(){
   var changed = unread !== state.notifUnread;
   state.notifUnread = unread; state.notifLoading = false; state.notifError = "";
   if (state.tab === "alerts") render();
-  else if (changed && state.tab === "feed" && !state.composerText && !state.composerImage && !state.storyOpen && !state.storyViewer) render();
+  else if (changed && state.tab === "feed" && !state.composerText && !state.composerImage && !state.storyOpen && !state.storyViewer && !state.editPostId) render();
   return true;
 }
 function alertsHtml(){
@@ -1770,7 +1937,7 @@ function exploreHtml(){
         + '<span class="post-meta" style="display:block">@'+esc(a.username||"")+' · '+timeAgo(post.created_at)
         + ' · ♥ '+post.like_count+' · 💬 '+post.comment_count
         + (reactionSummary(post) ? ' · '+reactionSummary(post) : '')+'</span></span></button>'
-        + ((cleanBody(post.body) && !(img && post.body === "📷")) ? '<span class="post-body" style="display:block">'+richText(cleanBody(post.body))+(post.poll ? ' <span class="poll-tag">📊 Poll · '+post.poll.total+' votes — tap to vote</span>' : '')+'</span>' : '')
+        + ((cleanBody(post.body) && !(img && cleanBody(post.body) === "📷")) ? '<span class="post-body" style="display:block">'+richText(cleanBody(post.body))+(post.poll ? ' <span class="poll-tag">📊 Poll · '+post.poll.total+' votes — tap to vote</span>' : '')+'</span>' : '')
         + (img ? '<img class="explore-thumb" src="'+esc(img)+'" alt="Post picture" loading="lazy">' : '')
         + '<span class="post-actions explore-save"><button class="save-btn'+(isSaved(post.id)?" saved":"")+'" data-action="save-toggle" data-id="'+post.id+'">'+(isSaved(post.id)?"🔖 Saved ✓":"🔖 Save")+'</button></span>'
         + '</div>';
@@ -1879,7 +2046,8 @@ function toggleSave(id){
   render();
 }
 function savedHtml(){
-  var h = '<div class="topbar"><button class="back-btn" data-action="back-feed">‹ Feed</button><h1>Saved 🔖</h1><span></span></div>';
+  var h = '<div class="topbar"><button class="back-btn" data-action="back-feed">‹ Feed</button><h1>Saved 🔖</h1><span></span></div>'
+    + (state.postNote ? '<p class="note" style="text-align:center">'+esc(state.postNote)+'</p>' : '');
   if (state.savedError) h += '<p class="note">' + esc(state.savedError) + '</p>';
   if (state.savedLoading && !state.savedPosts.length) h += '<p class="empty loading-state">Loading your saved posts…</p>';
   else if (!state.savedIds.length)
@@ -1949,7 +2117,7 @@ function startQuoteRepost(id){
 async function createPost(){
   var body = (val("composer") || state.composerText || "").trim(), image = state.composerImage;
   if (state.composerBusy) return;
-  if (parseStory(body) || parseQuote(body)) body = body + "\u200b"; /* typed markers stay plain text */
+  if (parseStory(body) || parseQuote(body) || body.indexOf("[[LINKUP_EDITED]]") > -1) body = body + "\u200b"; /* typed markers stay plain text */
   if (state.quotePost && state.pollOpen){
     state.composerText = body;
     state.composerHint = "A repost cannot also be a poll — remove the poll (✕ Remove poll) or cancel the repost (✕), then tap Post.";
@@ -2204,6 +2372,7 @@ function personHtml(){
       + (state.viewFollowing ? "Following ✓" : "Follow")+'</button>'
       + '<button class="msg-small" data-action="message-person" data-id="'+p.id+'">💬 Message</button></div>';
   if (state.viewError) h += '<p class="note" style="text-align:center">'+esc(state.viewError)+'</p>';
+  if (state.postNote) h += '<p class="note" style="text-align:center">'+esc(state.postNote)+'</p>';
   h += '<div class="explore-title">Posts</div>';
   if (state.viewLoading && !state.viewPosts.length) h += '<p class="empty loading-state">Loading posts…</p>';
   else if (!state.viewPosts.length && !state.viewError)
@@ -2676,7 +2845,7 @@ function enterApp(){
 }
 function switchTab(tab){
   if (tab !== "feed" && state.storyViewer){ clearStoryTimer(); state.storyViewer = null; state.storyDeleteArm = null; }
-  state.tab = tab; state.profileSaved = false;
+  state.tab = tab; state.profileSaved = false; state.deleteArmId = null; state.postNote = "";
   if (tab !== "feed" && tab !== "profile") state.themeNote = "";
   if (tab !== "chats") state.activeConv = null;
   render();
@@ -2773,6 +2942,10 @@ app.addEventListener("click", function(e){
   else if (action === "react") reactToPost(id, btn.getAttribute("data-react"));
   else if (action === "share-post") sharePost(id);
   else if (action === "quote-repost") startQuoteRepost(id);
+  else if (action === "edit-post") startEditPost(id);
+  else if (action === "edit-post-cancel") cancelEditPost();
+  else if (action === "edit-post-save") saveEditPost(id);
+  else if (action === "delete-post") deleteOwnPost(id);
   else if (action === "quote-cancel"){ state.quotePost = null; state.composerText = val("composer") || state.composerText; render(); }
   else if (action === "quote-open"){
     state.pendingPostId = id; state.viewProfile = null; state.tab = "feed"; render();
@@ -2822,6 +2995,7 @@ app.addEventListener("click", function(e){
 });
 app.addEventListener("input", function(e){
   if (e.target.id === "msg-input") state.msgDraft = e.target.value;
+  if (e.target.id === "edit-post-input") state.editPostText = e.target.value;
   if (e.target.id === "f-username") state.authForm.username = e.target.value;
   if (e.target.id === "f-email") state.authForm.email = e.target.value;
   if (e.target.id === "composer"){
@@ -2888,6 +3062,7 @@ app.addEventListener("change", async function(e){
   if (e.target.id === "avatar-input" && e.target.files && e.target.files[0]) changeAvatar(e.target.files[0]);
 });
 app.addEventListener("keydown", function(e){
+  if (e.key === "Escape" && state.editPostId && !state.editPostBusy){ cancelEditPost(); return; }
   if (e.key === "Escape" && state.tab === "person" && !state.storyViewer){ closeProfile(); return; }
   if (e.key === "Escape" && state.storyViewer){ closeStoryViewer(); return; }
   if (e.key === "Escape" && state.storyOpen && !state.storyBusy){
