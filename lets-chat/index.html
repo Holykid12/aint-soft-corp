@@ -366,6 +366,11 @@ html[data-theme="light"] .quote-text{color:#262633}
 .edit-cancel-btn{background:rgba(255,255,255,.06);color:var(--muted)}
 html[data-theme="light"] .edit-post-box{background:rgba(0,0,0,.03)}
 html[data-theme="light"] .post-actions .own-btn{border-color:rgba(0,0,0,.18)}
+/* ---------- Pin a post to your profile 📌 ---------- */
+.pinned-badge{display:inline-block;background:rgba(232,54,79,.14);border:1px solid rgba(232,54,79,.5);color:#ff8fa3;font-size:11.5px;font-weight:850;border-radius:999px;padding:3px 9px;margin:0 8px 10px 0}
+.post-actions .pin-btn.pinned{background:linear-gradient(90deg,rgba(232,54,79,.9),rgba(123,47,247,.9));color:#fff;border-color:transparent}
+.pinned-empty{padding-top:4px}
+html[data-theme="light"] .pinned-badge{background:rgba(232,54,79,.08)}
 </style>
 </head>
 <body>
@@ -597,7 +602,8 @@ var state = {
   viewFollowing: false, viewFollowsMe: false, viewReturn: null,
   quotePost: null,
   editPostId: null, editPostText: "", editPostBusy: false, editPostError: "",
-  deleteArmId: null, deleteBusyId: null, postNote: ""
+  deleteArmId: null, deleteBusyId: null, postNote: "",
+  myPosts: [], myPostsLoading: false, myPostsError: "", pinBusyId: null
 };
 var feedChannel = null, msgChannel = null, badgeSeq = 0;
 
@@ -709,6 +715,7 @@ function richText(body){
    cross-user rows, latest vote per person wins, and vote rows are
    filtered out of comments/comment counts everywhere. */
 function parsePoll(body){
+  body = stripPinnedMarker(body);
   var m = String(body || "").match(/\n?\[\[LINKUP_POLL:([^\]]+)\]\]\s*$/);
   if (!m) return null;
   var opts;
@@ -725,6 +732,7 @@ function parsePoll(body){
    renders everywhere with no extra fetch). The reposter's own
    comment is the visible text above the card. No schema change. */
 function parseQuote(body){
+  body = stripPinnedMarker(body);
   var m = String(body || "").match(/\n?\[\[LINKUP_QUOTE:([^\]]+)\]\]\s*$/);
   if (!m) return null;
   var parts = m[1].split("|");
@@ -761,6 +769,7 @@ function quoteCardHtml(q, openable){
     : '<div class="quote-card">'+inner+'</div>';
 }
 function cleanBody(body){
+  body = stripPinnedMarker(body);
   var story = parseStory(body);
   var text = story ? story.text : String(body || "");
   var quote = parseQuote(text);
@@ -776,7 +785,7 @@ function cleanBody(body){
    quoted card survive an edit. Deleting removes the row for
    everyone after a confirming second tap. No schema change. */
 function postMarkerSuffix(body){
-  var text = String(body || ""), m;
+  var text = stripPinnedMarker(body), m;
   if (parseQuote(text) && (m = text.match(/\n?(\[\[LINKUP_QUOTE:[^\]]+\]\])\s*$/)))
     return "\n" + m[1];
   if (parsePoll(text) && (m = text.match(/\n?(\[\[LINKUP_POLL:[^\]]+\]\])\s*$/)))
@@ -784,7 +793,7 @@ function postMarkerSuffix(body){
   return "";
 }
 function isEditedPost(body){
-  var text = String(body || ""), suffix = postMarkerSuffix(text);
+  var text = stripPinnedMarker(body), suffix = postMarkerSuffix(text);
   if (suffix) text = text.slice(0, text.length - suffix.length);
   return /\n?\[\[LINKUP_EDITED\]\]\s*$/.test(text);
 }
@@ -795,15 +804,17 @@ function editablePostText(post){
 function rebuildEditedBody(post, newText){
   var text = String(newText || "").trim();
   if (parseStory(text) || parseQuote(text) || parsePoll(text)
-      || text.indexOf("[[LINKUP_EDITED]]") > -1)
+      || text.indexOf("[[LINKUP_EDITED]]") > -1
+      || text.indexOf("[[LINKUP_PINNED]]") > -1)
     text += "\u200b"; /* typed markers stay plain text */
   var suffix = postMarkerSuffix(post.body);
   if (!text && postImageUrl(post) && !suffix) text = "📷";
-  return (text ? text + "\n" : "") + "[[LINKUP_EDITED]]" + suffix;
+  return (text ? text + "\n" : "") + "[[LINKUP_EDITED]]" + suffix
+    + (isPinnedPost(post.body) ? "\n[[LINKUP_PINNED]]" : "");
 }
 function findPostCopies(id){
   var copies = [];
-  [state.posts, state.savedPosts, state.explorePosts, state.viewPosts].forEach(function(list){
+  [state.posts, state.savedPosts, state.explorePosts, state.viewPosts, state.myPosts].forEach(function(list){
     var found = list.find(function(x){ return String(x.id) === String(id); });
     if (found && copies.indexOf(found) === -1) copies.push(found);
   });
@@ -883,7 +894,7 @@ async function deleteOwnPost(id){
       + " — it is still live. Try again.";
     render(); return;
   }
-  [state.posts, state.savedPosts, state.explorePosts, state.viewPosts].forEach(function(list){
+  [state.posts, state.savedPosts, state.explorePosts, state.viewPosts, state.myPosts].forEach(function(list){
     for (var i = list.length - 1; i >= 0; i--)
       if (String(list[i].id) === String(id)) list.splice(i, 1);
   });
@@ -901,6 +912,105 @@ async function deleteOwnPost(id){
   state.postNote = "Post deleted ✓ It is gone for everyone.";
   render();
   loadCounts();
+}
+/* ---------- Pin a post to your profile 📌 ----------
+   One pinned post per person: the post row ends with a hidden
+   [[LINKUP_PINNED]] marker (same no-schema-change pattern as
+   polls/quotes, always last so it stacks with them and with the
+   edited marker). It shows first on your profile page for
+   everyone, with a 📌 badge wherever the post appears. Pinning a
+   new post unpins the old one first. Typing the marker yourself
+   stays plain text. Your Profile tab now also lists your own
+   posts, so you can pin/edit/delete from there. */
+function stripPinnedMarker(body){
+  return String(body || "").replace(/\n?\[\[LINKUP_PINNED\]\]\s*$/, "");
+}
+function isPinnedPost(body){
+  return /\n?\[\[LINKUP_PINNED\]\]\s*$/.test(String(body || ""))
+    && !parseStory(stripPinnedMarker(body));
+}
+function sortPinnedFirst(list){
+  return list.filter(function(x){ return isPinnedPost(x.body); })
+    .concat(list.filter(function(x){ return !isPinnedPost(x.body); }));
+}
+async function togglePinPost(id){
+  if (state.pinBusyId) return;
+  var post = findPostCopies(id)[0];
+  if (!post || post.author_id !== state.me.id) return;
+  if (String(id).indexOf("local-") === 0){
+    state.postNote = "That post is not on the server yet, so it cannot be pinned. Post it first 🙏";
+    render(); return;
+  }
+  var pinning = !isPinnedPost(post.body), others = [];
+  state.pinBusyId = String(id); state.postNote = ""; state.deleteArmId = null; render();
+  if (pinning){
+    var mine = await sb.from("posts").select("id,body")
+      .eq("author_id", state.me.id).limit(1000);
+    if (mine.error){
+      state.pinBusyId = null;
+      state.postNote = "Could not check your current pinned post (" + mine.error.message + ") — nothing was changed. Try again.";
+      render(); return;
+    }
+    others = (mine.data || []).filter(function(r){
+      return String(r.id) !== String(id) && isPinnedPost(r.body);
+    });
+    for (var i = 0; i < others.length; i++){
+      var un = await sb.from("posts")
+        .update({ body: stripPinnedMarker(others[i].body) })
+        .eq("id", others[i].id).eq("author_id", state.me.id).select();
+      if (un.error || !un.data || !un.data.length){
+        state.pinBusyId = null;
+        state.postNote = "Could not unpin your previous pinned post — this one was not pinned. Try again.";
+        render(); return;
+      }
+      findPostCopies(others[i].id).forEach(function(c){ c.body = stripPinnedMarker(c.body); });
+    }
+  }
+  var newBody = pinning
+    ? stripPinnedMarker(post.body) + "\n[[LINKUP_PINNED]]"
+    : stripPinnedMarker(post.body);
+  var res = await sb.from("posts").update({ body: newBody })
+    .eq("id", id).eq("author_id", state.me.id).select().single();
+  state.pinBusyId = null;
+  if (res.error || !res.data){
+    state.postNote = (pinning ? "Pin did not save" : "Unpin did not save")
+      + (res.error ? " (" + res.error.message + ")" : "")
+      + (pinning && others.length ? " — your previous post was already unpinned, so nothing is pinned right now." : " — nothing changed.")
+      + " Try again.";
+    render(); return;
+  }
+  findPostCopies(id).forEach(function(c){ c.body = newBody; });
+  state.myPosts = sortPinnedFirst(state.myPosts);
+  state.viewPosts = sortPinnedFirst(state.viewPosts);
+  state.postNote = pinning
+    ? "📌 Pinned to your profile ✓ Anyone who opens your profile sees this post first."
+    : "📌 Unpinned ✓ Your profile shows your posts newest first again.";
+  render();
+}
+async function loadMyPosts(){
+  if (!state.me) return;
+  state.myPostsLoading = true; state.myPostsError = "";
+  var res = await sb.from("posts").select("*, author:profiles!posts_author_id_fkey(*)")
+    .eq("author_id", state.me.id).order("created_at", { ascending: false }).limit(50);
+  if (res.error){
+    state.myPostsLoading = false;
+    state.myPostsError = "Your posts could not load — check your connection and open Profile again.";
+    if (state.tab === "profile" && !state.editing) render();
+    return;
+  }
+  var rows = (res.data || []).filter(function(r){ return !isStoryPost(r); });
+  var ids = rows.map(function(r){ return r.id; });
+  var likes = [], commentRows = [];
+  if (ids.length){
+    var both = await Promise.all([
+      sb.from("post_likes").select("post_id,user_id").in("post_id", ids),
+      sb.from("post_comments").select("post_id,author_id,body,created_at").in("post_id", ids)
+    ]);
+    likes = both[0].data || []; commentRows = both[1].data || [];
+  }
+  state.myPosts = sortPinnedFirst(enrichPosts(rows, likes, commentRows));
+  state.myPostsLoading = false;
+  if (state.tab === "profile" && !state.editing && !state.editPostId) render();
 }
 function voteIndex(body){
   var m = String(body || "").match(/^\[\[LINKUP_VOTE:([0-3])\]\]$/);
@@ -985,7 +1095,7 @@ function pollHtml(post){
 async function votePoll(id, opt){
   if (state.pollVoting[id]) return;
   var copies = [];
-  [state.posts, state.savedPosts, state.explorePosts, state.stories, state.viewPosts].forEach(function(list){
+  [state.posts, state.savedPosts, state.explorePosts, state.stories, state.viewPosts, state.myPosts].forEach(function(list){
     var f = list.find(function(x){ return String(x.id) === String(id); });
     if (f && f.poll && copies.indexOf(f) === -1) copies.push(f);
   });
@@ -1029,7 +1139,7 @@ function reactionSummary(post){
 async function reactToPost(id, rid){
   if (state.reacting[id] || !REACTIONS.some(function(x){ return x.id === rid; })) return;
   var copies = [];
-  [state.posts, state.savedPosts, state.explorePosts, state.stories, state.viewPosts].forEach(function(list){
+  [state.posts, state.savedPosts, state.explorePosts, state.stories, state.viewPosts, state.myPosts].forEach(function(list){
     var f = list.find(function(x){ return String(x.id) === String(id); });
     if (f && copies.indexOf(f) === -1){
       if (!f.reactions) f.reactions = { counts: {}, total: 0, mine: null };
@@ -1611,7 +1721,9 @@ function postHtml(post, rank){
   var a = post.author || {};
   var img = postImageUrl(post);
   var saved = isSaved(post.id);
-  var s = '<article class="post'+(state.highlightPostId === post.id ? ' post-highlight' : '')+'" data-post-anchor="'+post.id+'">' + (rank ? '<span class="top-rank">🔥 #'+rank+' on Linkup</span>' : '') + '<div class="post-head">'
+  var s = '<article class="post'+(state.highlightPostId === post.id ? ' post-highlight' : '')+'" data-post-anchor="'+post.id+'">' + (rank ? '<span class="top-rank">🔥 #'+rank+' on Linkup</span>' : '')
+    + (isPinnedPost(post.body) ? '<span class="pinned-badge">📌 Pinned to profile</span>' : '')
+    + '<div class="post-head">'
     + (a.id ? '<button class="author-link" data-action="view-profile" data-id="'+a.id+'" aria-label="View @'+esc(a.username||"")+' profile">' : '<span class="author-link">')
     + avatarHtml(a)+'<span class="grow">'
     + '<span class="post-name">'+displayName(a)+badge(a)+'</span>'
@@ -1637,7 +1749,11 @@ function postHtml(post, rank){
     + '<button class="share-btn" data-action="share-post" data-id="'+post.id+'" aria-label="Share this post">🔗 Share</button>'
     + '<button class="save-btn'+(saved?" saved":"")+'" data-action="save-toggle" data-id="'+post.id+'" aria-label="'+(saved?"Remove from saved posts":"Save this post")+'">'+(saved?"🔖 Saved ✓":"🔖 Save")+'</button>'
     + ((state.me && post.author_id === state.me.id && String(post.id).indexOf("local-") !== 0)
-        ? '<button class="own-btn" data-action="edit-post" data-id="'+post.id+'" aria-label="Edit your post">✏️ Edit</button>'
+        ? '<button class="own-btn pin-btn'+(isPinnedPost(post.body) ? " pinned" : "")+'" data-action="pin-post" data-id="'+post.id+'" '
+          + (state.pinBusyId === String(post.id) ? "disabled " : "")
+          + 'aria-pressed="'+isPinnedPost(post.body)+'" aria-label="'+(isPinnedPost(post.body) ? "Unpin this post from your profile" : "Pin this post to your profile")+'">'
+          + (state.pinBusyId === String(post.id) ? "📌 …" : isPinnedPost(post.body) ? "📌 Unpin" : "📌 Pin")+'</button>'
+          + '<button class="own-btn" data-action="edit-post" data-id="'+post.id+'" aria-label="Edit your post">✏️ Edit</button>'
           + '<button class="own-btn delete-btn'+(state.deleteArmId === String(post.id) ? " armed" : "")+'" data-action="delete-post" data-id="'+post.id+'" '
           + (state.deleteBusyId === String(post.id) ? "disabled " : "")
           + 'aria-label="Delete your post">'
@@ -2095,7 +2211,7 @@ function openSaved(){
 }
 function startQuoteRepost(id){
   var post = null;
-  [state.posts, state.savedPosts, state.explorePosts, state.viewPosts].forEach(function(list){
+  [state.posts, state.savedPosts, state.explorePosts, state.viewPosts, state.myPosts].forEach(function(list){
     if (!post) post = list.find(function(x){ return String(x.id) === String(id); }) || null;
   });
   if (!post || String(id).indexOf("local-") === 0){
@@ -2117,7 +2233,7 @@ function startQuoteRepost(id){
 async function createPost(){
   var body = (val("composer") || state.composerText || "").trim(), image = state.composerImage;
   if (state.composerBusy) return;
-  if (parseStory(body) || parseQuote(body) || body.indexOf("[[LINKUP_EDITED]]") > -1) body = body + "\u200b"; /* typed markers stay plain text */
+  if (parseStory(body) || parseQuote(body) || body.indexOf("[[LINKUP_EDITED]]") > -1 || body.indexOf("[[LINKUP_PINNED]]") > -1) body = body + "\u200b"; /* typed markers stay plain text */
   if (state.quotePost && state.pollOpen){
     state.composerText = body;
     state.composerHint = "A repost cannot also be a poll — remove the poll (✕ Remove poll) or cancel the repost (✕), then tap Post.";
@@ -2190,7 +2306,7 @@ async function changeAvatar(file){
 }
 async function toggleLike(id){
   var copies = [];
-  [state.posts, state.savedPosts, state.explorePosts, state.stories, state.viewPosts].forEach(function(list){
+  [state.posts, state.savedPosts, state.explorePosts, state.stories, state.viewPosts, state.myPosts].forEach(function(list){
     var found = list.find(function(p){ return String(p.id) === String(id); });
     if (found && copies.indexOf(found) === -1) copies.push(found);
   });
@@ -2219,13 +2335,13 @@ async function addComment(id){
   if (res.error){
     state.comments[id] = (state.comments[id] || []).concat([
       { id: "local-" + Date.now(), body: body, author: state.me, created_at: new Date().toISOString() }]);
-    [state.posts, state.viewPosts, state.savedPosts].forEach(function(list){
+    [state.posts, state.viewPosts, state.savedPosts, state.myPosts].forEach(function(list){
       var post = list.find(function(x){ return x.id === id; });
       if (post) post.comment_count++;
     });
     render(); return;
   }
-  [state.posts, state.viewPosts, state.savedPosts].forEach(function(list){
+  [state.posts, state.viewPosts, state.savedPosts, state.myPosts].forEach(function(list){
     var post = list.find(function(x){ return x.id === id; });
     if (post) post.comment_count++;
   });
@@ -2258,7 +2374,7 @@ function shareFeedback(id, label){
 async function sharePost(id){
   if (String(id).indexOf("local-") === 0){ shareFeedback(id, "Post it first 🙏"); return; }
   var post = null;
-  [state.posts, state.savedPosts, state.explorePosts, state.viewPosts].forEach(function(list){
+  [state.posts, state.savedPosts, state.explorePosts, state.viewPosts, state.myPosts].forEach(function(list){
     if (!post) post = list.find(function(x){ return String(x.id) === String(id); }) || null;
   });
   var url = postShareUrl(id);
@@ -2411,7 +2527,7 @@ async function loadViewProfile(id){
     likes = both[0].data || []; commentRows = both[1].data || [];
   }
   if (seq !== viewSeq || state.tab !== "person") return;
-  state.viewPosts = enrichPosts(rows, likes, commentRows);
+  state.viewPosts = sortPinnedFirst(enrichPosts(rows, likes, commentRows));
   state.viewCounts = {
     posts: (jobs[2].data || []).filter(function(r){ return !isStoryPost(r); }).length,
     followers: jobs[3].count || 0,
@@ -2804,6 +2920,21 @@ function profileHtml(){
       + '<div class="menu-row"><span>⚙️ Settings</span><span class="post-meta">Phase 2</span></div>'
       + '<div class="menu-row"><span>🛡️ Privacy &amp; Security</span><span class="post-meta">Phase 2</span></div>'
       + '<button class="menu-row" data-action="logout"><span style="color:#ff7a90">Log out</span><span>›</span></button>';
+    if (state.postNote) h += '<p class="note" style="text-align:center">'+esc(state.postNote)+'</p>';
+    var pinnedPost = state.myPosts.find(function(x){ return isPinnedPost(x.body); });
+    var restPosts = state.myPosts.filter(function(x){ return !isPinnedPost(x.body); });
+    h += '<div class="explore-title">📌 Pinned post</div>';
+    h += pinnedPost ? postHtml(pinnedPost)
+      : '<p class="empty pinned-empty">No pinned post yet.<br>Tap <b>📌 Pin</b> on any of your posts below — or in Feed — and it will sit at the top of your profile for everyone.</p>';
+    h += '<div class="explore-title">Your posts</div>';
+    if (state.myPostsError) h += '<p class="note">'+esc(state.myPostsError)+'</p>';
+    else if (state.myPostsLoading && !state.myPosts.length)
+      h += '<p class="empty loading-state">Loading your posts…</p>';
+    else if (!restPosts.length)
+      h += pinnedPost
+        ? '<p class="empty">That pinned post is your only post so far.<br>Post more in Feed and they will show here.</p>'
+        : '<p class="empty">You have not posted yet.<br>Write your first post in Feed, then pin it here 📌</p>';
+    h += restPosts.map(function(post){ return postHtml(post); }).join("");
   }
   return h;
 }
@@ -2852,7 +2983,7 @@ function switchTab(tab){
   if (tab === "feed"){ loadBerrySuggestion(); loadFeed(); loadStories(); loadNotifications(); loadFollowingIds(); }
   if (tab === "chats" && !state.activeConv) loadConversations().then(render);
   if (tab === "people") loadPeople(state.peopleSearch);
-  if (tab === "profile") loadCounts();
+  if (tab === "profile"){ loadCounts(); loadMyPosts(); }
 }
 
 app.addEventListener("click", function(e){
@@ -2946,6 +3077,7 @@ app.addEventListener("click", function(e){
   else if (action === "edit-post-cancel") cancelEditPost();
   else if (action === "edit-post-save") saveEditPost(id);
   else if (action === "delete-post") deleteOwnPost(id);
+  else if (action === "pin-post") togglePinPost(id);
   else if (action === "quote-cancel"){ state.quotePost = null; state.composerText = val("composer") || state.composerText; render(); }
   else if (action === "quote-open"){
     state.pendingPostId = id; state.viewProfile = null; state.tab = "feed"; render();
