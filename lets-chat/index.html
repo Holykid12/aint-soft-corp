@@ -382,6 +382,14 @@ html[data-theme="light"] .follows-you{background:rgba(0,0,0,.05);border-color:rg
 .msg-react-picker button.mine{background:linear-gradient(90deg,rgba(232,54,79,.85),rgba(123,47,247,.85));box-shadow:var(--glow)}
 html[data-theme="light"] .msg-react-pill,html[data-theme="light"] .msg-react-add{background:rgba(0,0,0,.05);border-color:rgba(0,0,0,.1)}
 html[data-theme="light"] .msg-react-picker{border-color:rgba(0,0,0,.1)}
+/* ---------- Reply to a message ↩️ ---------- */
+.msg-quote{display:block;width:100%;text-align:left;background:rgba(0,0,0,.28);border-left:4px solid rgba(255,255,255,.85);border-radius:10px;padding:7px 10px;margin-bottom:8px;color:#fff;min-height:0}
+.msg-quote .q-name{display:block;font-size:12px;font-weight:850;letter-spacing:.02em}
+.msg-quote .q-text{display:block;font-size:13px;line-height:1.4;opacity:.88;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.msg-reply-banner{display:flex;align-items:center;gap:10px;margin:0 14px 8px;padding:10px 12px;background:linear-gradient(160deg,rgba(232,54,79,.16),rgba(123,47,247,.16));border:1px solid rgba(232,54,79,.45);border-radius:16px}
+.msg-reply-banner .grow{flex:1;min-width:0;font-size:13.5px;line-height:1.45;color:var(--text)}
+.msg-reply-banner .q-text{display:block;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.msg-wrap.flash .bubble{outline:3px solid #ffd166;outline-offset:2px}
 /* ---------- Quote reposts 🔁 ---------- */
 .quote-card{display:block;width:100%;text-align:left;margin-top:12px;padding:13px 15px;border-radius:16px;background:rgba(255,255,255,.04);border:1px solid rgba(232,54,79,.35);color:var(--text)}
 .quote-card:active{transform:none;opacity:.8}
@@ -639,7 +647,7 @@ var state = {
   berry: null, berryFollowing: false, berryFollowedFromCard: false, berryDismissed: false, berryBusy: false,
   people: [], peopleFollowing: {}, peopleLoading: true, peopleError: "", peopleSearch: "",
   conversations: [], localConvs: [], chatsLoading: true, chatsError: "", chatSearch: "", chatPeople: [],
-  activeConv: null, messages: [], msgDraft: "", msgReactPicker: null, msgReacting: {},
+  activeConv: null, messages: [], msgDraft: "", msgReactPicker: null, msgReacting: {}, msgReplyTo: null,
   msgImage: null, msgImageBusy: false, msgSending: false, msgImageView: null,
   msgImages: {}, msgImagesLoading: {}, msgImagePostId: null,
   msgVoice: null, msgVoiceDur: 0, msgVoicePostId: null, voiceRecording: false, voiceRecSecs: 0,
@@ -2092,7 +2100,9 @@ async function loadNotifications(){
     sb.from("posts").select("id,author_id,body,created_at").neq("author_id", state.me.id)
       .ilike("body", "@" + state.me.username).order("created_at", { ascending: false }).limit(30),
     sb.from("post_comments").select("post_id,author_id,body,created_at").neq("author_id", state.me.id)
-      .ilike("body", "@" + state.me.username).order("created_at", { ascending: false }).limit(30)];
+      .ilike("body", "@" + state.me.username).order("created_at", { ascending: false }).limit(30),
+    sb.from("messages").select("sender_id,body,created_at").neq("sender_id", state.me.id)
+      .ilike("body", "LINKUP_MSG_REPLY").order("created_at", { ascending: false }).limit(50)];
   if (ids.length){
     jobs.push(sb.from("post_likes").select("post_id,user_id,created_at").in("post_id", ids)
       .neq("user_id", state.me.id).order("created_at", { ascending: false }).limit(30));
@@ -2100,8 +2110,8 @@ async function loadNotifications(){
       .neq("author_id", state.me.id).order("created_at", { ascending: false }).limit(30));
   }
   var res = await Promise.all(jobs);
-  var follows = res[0].data || [], likes = ids.length ? (res[6].data || []) : [],
-      comments = ids.length ? (res[7].data || []) : [];
+  var follows = res[0].data || [], likes = ids.length ? (res[7].data || []) : [],
+      comments = ids.length ? (res[8].data || []) : [];
   var mentionPosts = ((res[4] || {}).data || []).filter(function(r){
     return !isStoryPost(r) && !isChatImagePost(r) && mentionsMe(cleanBody(r.body)); });
   var mentionComments = ((res[5] || {}).data || []).filter(function(r){
@@ -2121,6 +2131,10 @@ async function loadNotifications(){
   likes.forEach(function(r){ actorIds[r.user_id] = 1; });
   comments.forEach(function(r){ actorIds[r.author_id] = 1; });
   msgReacts.forEach(function(r){ actorIds[r.sender_id] = 1; });
+  var msgReplies = ((res[6] || {}).data || []).filter(function(r){
+    var rp = msgReply(r.body); return rp && (rp.target in myMsgs);
+  });
+  msgReplies.forEach(function(r){ actorIds[r.sender_id] = 1; });
   /* jobs order: follows, myMsgs, msgReacts, quotes, [likes, comments] */
   var quoteReposts = (res[3] || {}).data || [];
   quoteReposts = quoteReposts.filter(function(r){
@@ -2158,6 +2172,9 @@ async function loadNotifications(){
   msgReacts.forEach(function(r){ if (actors[r.sender_id]) events.push({ kind: "msgreact", icon: reactionEmoji(r.rid),
     actor: actors[r.sender_id], at: r.at, postId: null,
     text: "reacted " + reactionEmoji(r.rid) + " to your message", snippet: snippet(msgPreview(r.snippet)) }); });
+  msgReplies.forEach(function(r){ if (actors[r.sender_id]) events.push({ kind: "msgreact", icon: "↩️",
+    actor: actors[r.sender_id], at: r.created_at, postId: null,
+    text: "replied to your message", snippet: snippet(msgPreview(r.body)) }); });
   events.sort(function(a, b){ return new Date(b.at) - new Date(a.at); });
   state.notifications = events.slice(0, 50);
   var seenAt = safeStorage.getItem(notifSeenKey());
@@ -2910,9 +2927,10 @@ function conversationHtml(){
     + '<div class="messages" id="messages">';
   var visible = state.messages.filter(function(m){ return !msgReaction(m.body); });
   if (!visible.length) h += '<p class="empty">No messages yet. Say hello 👋<br>Tap 📷 to send a picture, or 🎙️ for a voice note.</p>';
-  else h += '<p class="note" style="text-align:center;padding:0 10px 4px">📷 picture · 🎙️ voice note · tap a picture to view it big · 😊 React under any message</p>';
+  else h += '<p class="note" style="text-align:center;padding:0 10px 4px">📷 picture · 🎙️ voice note · 😊 React or ↩️ Reply under any message · tap a quote to jump to it</p>';
   h += visible.map(function(m){
     var mine = m.sender_id === state.me.id;
+    var reply = msgReply(m.body);
     var pic = msgImage(m.body);
     var picUrl = pic ? (pic.url || state.msgImages[pic.postId]) : null;
     var voice = pic ? null : msgVoice(m.body);
@@ -2932,8 +2950,12 @@ function conversationHtml(){
           : '<span class="msg-caption">'+(pic.postId in state.msgImages
               ? "📷 Picture unavailable" : "📷 Loading picture…")+'</span>')
         + (pic.caption ? '<span class="msg-caption">'+esc(pic.caption)+'</span>' : '')
-      : esc(m.body);
-    return '<div class="msg-wrap '+(mine?"me":"them")+'"><div class="bubble '+(mine?"me":"them")+(pic?" has-img":"")+'">'+inner
+      : esc(reply ? reply.rest : m.body);
+    var quote = reply
+      ? '<button class="msg-quote" data-action="msg-reply-jump" data-id="'+esc(reply.target)+'" aria-label="Jump to the original message from '+esc(reply.name)+'">'
+        + '<span class="q-name">↩️ '+esc(reply.name)+'</span><span class="q-text">'+esc(reply.snippet)+'</span></button>'
+      : '';
+    return '<div class="msg-wrap '+(mine?"me":"them")+'" id="msg-'+esc(m.id)+'"><div class="bubble '+(mine?"me":"them")+(pic?" has-img":"")+'">'+quote+inner
       + '<span class="t">'+clockTime(m.created_at)+(mine?" ✓✓":"")+'</span></div>'
       + msgReactHtml(m) + '</div>';
   }).join("");
@@ -2955,12 +2977,17 @@ function conversationHtml(){
       + '<audio controls preload="metadata" src="' + esc(state.msgVoice) + '" aria-label="Preview your voice note"></audio></span>'
       + '<button class="msg-img-remove" data-action="msg-voice-remove" aria-label="Remove voice note">✕</button></div>';
   }
-  h += '<div class="msg-form">'
+  if (state.msgReplyTo){
+    h += '<div class="msg-reply-banner"><span class="grow"><b>↩️ Replying to '+esc(state.msgReplyTo.name)+'</b>'
+      + '<span class="q-text">'+esc(state.msgReplyTo.snippet)+'</span></span>'
+      + '<button class="msg-img-remove" data-action="msg-reply-cancel" aria-label="Cancel reply">✕</button></div>';
+  }
+  h += '<div class="msg-form">' 
     + '<button class="msg-photo-btn" data-action="msg-img-attach" aria-label="Send a picture"'
     + (state.msgImageBusy || state.msgSending || state.voiceRecording ? ' disabled' : '')+'>'+(state.msgImageBusy ? "…" : "📷")+'</button>'
     + '<button class="msg-voice-btn'+(state.voiceRecording ? " recording" : "")+'" data-action="'+(state.voiceRecording ? "msg-voice-stop" : "msg-voice-start")+'" aria-label="'+(state.voiceRecording ? "Stop recording" : "Record a voice note")+'"'
     + (state.msgSending || state.msgImageBusy ? ' disabled' : '')+'>'+(state.voiceRecording ? "⏹" : "🎙️")+'</button>'
-    + '<input id="msg-input" placeholder="'+(state.voiceRecording ? "Recording…" : (state.msgImage || state.msgVoice) ? "Caption (optional)…" : "Message…")+'" maxlength="4000" value="'+esc(state.msgDraft)+'"'+(state.voiceRecording ? " disabled" : "")+'>'
+    + '<input id="msg-input" placeholder="'+(state.voiceRecording ? "Recording…" : (state.msgImage || state.msgVoice) ? "Caption (optional)…" : state.msgReplyTo ? "Reply…" : "Message…")+'" maxlength="4000" value="'+esc(state.msgDraft)+'"'+(state.voiceRecording ? " disabled" : "")+'>'
     + '<input type="file" id="msg-image-input" class="file-input" accept="image/*" aria-label="Choose a picture to send">'
     + '<button class="mic-btn" data-action="send-msg" aria-label="Send"'
     + (state.msgSending || state.msgImageBusy || state.voiceRecording ? ' disabled' : '')+'>'+(state.msgSending ? "…" : "➤")+'</button></div></div>';
@@ -3028,7 +3055,7 @@ function typingHtml(){
     + '<div class="typing-label">' + name + ' is typing…</div>';
 }
 async function openConversation(conv){
-  state.activeConv = conv; state.chatsError = ""; state.msgDraft = ""; state.msgReactPicker = null;
+  state.activeConv = conv; state.chatsError = ""; state.msgDraft = ""; state.msgReactPicker = null; state.msgReplyTo = null;
   state.msgImage = null; state.msgImagePostId = null; state.msgImageView = null;
   cancelVoiceRecording(); state.msgVoice = null; state.msgVoicePostId = null; state.msgVoiceDur = 0;
   state.typingFrom = null; typingActive = false;
@@ -3074,8 +3101,59 @@ async function openWith(otherId){
    picture bubble to view it full-screen; the chat list and
    reaction notifications show "📷 Picture", never the marker,
    and typing the marker yourself sends it as a normal message. */
+/* ---------- Reply to a message ↩️💬 ----------
+   Tap ↩️ Reply under any message, write (or attach a picture /
+   voice note), tap ➤ — your message carries a quoted card of
+   the original on top; tapping the quote jumps to it. No schema
+   change: the body starts with a small hidden marker
+   [[LINKUP_MSG_REPLY:<targetId>|<name>|<snippet>]] and the rest
+   is the normal message (text, or the picture/voice marker), so
+   replies work with pictures and voice notes too. The chat list
+   and notifications show "↩️ …", never the marker, and typing
+   the marker yourself sends it as a normal message. */
+function msgReply(body){
+  var text = String(body || "");
+  var m = text.match(/^\[\[LINKUP_MSG_REPLY:([A-Za-z0-9-]{1,80})\|([^|\]]*)\|([^\]]*)\]\]\n([\s\S]+)$/);
+  if (!m) return null;
+  var name, snippet;
+  try { name = decodeURIComponent(m[2]); snippet = decodeURIComponent(m[3]); }
+  catch(e){ return null; }
+  if (!name || name.length > 60 || snippet.length > 160) return null;
+  return { target: m[1], name: name, snippet: snippet, rest: m[4] };
+}
+function msgReplyPrefix(reply){
+  return "[[LINKUP_MSG_REPLY:" + reply.id + "|" + encodeURIComponent(reply.name)
+    + "|" + encodeURIComponent(reply.snippet) + "]]\n";
+}
+function startReply(id){
+  var m = state.messages.find(function(x){ return String(x.id) === String(id); });
+  if (!m || msgReaction(m.body)) return;
+  var mine = m.sender_id === state.me.id;
+  var name = mine ? "You"
+    : ((state.activeConv && state.activeConv.other
+        && (state.activeConv.other.display_name || state.activeConv.other.username)) || "Them");
+  var snippet = msgPreview(msgReply(m.body) ? msgReply(m.body).rest : m.body);
+  if (snippet.length > 120) snippet = snippet.slice(0, 120) + "…";
+  state.msgDraft = val("msg-input") || state.msgDraft;
+  state.msgReplyTo = { id: String(m.id), name: String(name).slice(0, 60), snippet: snippet };
+  state.msgReactPicker = null; state.chatsError = "";
+  render();
+  var el = document.getElementById("msg-input"); if (el) el.focus();
+}
+function jumpToMessage(id){
+  var el = document.getElementById("msg-" + id);
+  if (!el){
+    state.msgDraft = val("msg-input") || state.msgDraft;
+    state.chatsError = "That original message is not in this chat view any more — it may be older than the messages loaded here.";
+    render(); return;
+  }
+  el.scrollIntoView({ behavior: "smooth", block: "center" });
+  el.classList.add("flash");
+  setTimeout(function(){ el.classList.remove("flash"); }, 1600);
+}
 function msgImage(body){
   var text = String(body || "");
+  var r = msgReply(text); if (r) text = r.rest;
   var m = text.match(/^\[\[LINKUP_MSG_IMG:([A-Za-z0-9-]{8,64})\|([^\]]*)\]\]$/);
   if (m){
     var caption;
@@ -3092,11 +3170,12 @@ function msgImage(body){
   return { postId: null, caption: localCaption, url: m[2] };
 }
 function msgPreview(body){
+  var reply = msgReply(body);
   var pic = msgImage(body);
-  if (pic) return "📷 Picture" + (pic.caption ? ": " + pic.caption : "");
+  if (pic) return (reply ? "↩️ " : "") + "📷 Picture" + (pic.caption ? ": " + pic.caption : "");
   var voice = msgVoice(body);
-  if (voice) return "🎙️ Voice note · " + voiceDurLabel(voice.dur) + (voice.caption ? ": " + voice.caption : "");
-  return String(body || "");
+  if (voice) return (reply ? "↩️ " : "") + "🎙️ Voice note · " + voiceDurLabel(voice.dur) + (voice.caption ? ": " + voice.caption : "");
+  return (reply ? "↩️ " : "") + String(reply ? reply.rest : (body || ""));
 }
 /* Fetch picture URLs for any picture messages not cached yet. */
 async function loadMsgImages(){
@@ -3143,6 +3222,7 @@ function safeAudioUrl(u){
 }
 function msgVoice(body){
   var text = String(body || "");
+  var r = msgReply(text); if (r) text = r.rest;
   var m = text.match(/^\[\[LINKUP_MSG_VOICE:([A-Za-z0-9-]{8,64})\|(\d{1,3})\|([^\]]*)\]\]$/);
   if (m){
     var caption, dur = Number(m[2]);
@@ -3331,8 +3411,18 @@ async function sendMessage(){
       state.msgImages[up.data.id] = picUrl;
     }
     body = "[[LINKUP_MSG_IMG:" + state.msgImagePostId + "|" + encodeURIComponent(caption) + "]]";
+  } else if (msgReply(body)){
+    body = "\u200b" + body; /* typed reply marker stays a normal message */
   } else if (msgReaction(body) || msgImage(body) || msgVoice(body)){
     body += "\u200b"; /* typed marker stays a normal message */
+  }
+  if (state.msgReplyTo) body = msgReplyPrefix(state.msgReplyTo) + body;
+  if (!state.activeConv.local_only && body.length > 4000){
+    state.msgSending = false;
+    state.chatsError = "That message is too long to send with the reply quote attached (4,000 characters max) — shorten it and tap ➤ again. Your reply is still attached.";
+    render();
+    var elL = document.getElementById("msg-input"); if (elL) elL.focus();
+    return;
   }
   var res = state.activeConv.local_only
     ? { error: { message: "local conversation" } }
@@ -3349,7 +3439,7 @@ async function sendMessage(){
     var el0 = document.getElementById("msg-input"); if (el0) el0.focus();
     return;
   }
-  state.msgDraft = ""; state.msgImage = null; state.msgImagePostId = null;
+  state.msgDraft = ""; state.msgReplyTo = null; state.msgImage = null; state.msgImagePostId = null;
   state.msgVoice = null; state.msgVoicePostId = null; state.msgVoiceDur = 0; state.chatsError = "";
   if (res.error){ /* device-local conversation */
     var localMsg = { id: "local-" + Date.now(), conversation_id: state.activeConv.id,
@@ -3398,6 +3488,8 @@ function msgReactHtml(m){
       +(mine ? "Remove your " : "React with ") + x.label + ' ' + x.emoji + '">'
       + x.emoji + '<span class="rc">' + r.counts[x.id] + '</span></button>';
   }).join("");
+  h += '<button class="msg-react-add" data-action="msg-reply" data-id="'+m.id
+    +'" aria-label="Reply to this message">↩️ Reply</button>';
   h += '<button class="msg-react-add" data-action="msg-react-picker" data-id="'+m.id
     +'" aria-expanded="'+(state.msgReactPicker === String(m.id))+'" aria-label="React to this message">😊 React</button></div>';
   if (state.msgReactPicker === String(m.id)){
@@ -3689,7 +3781,7 @@ app.addEventListener("click", function(e){
     var conv = state.conversations.find(function(c){ return c.id === id; });
     if (conv) openConversation(conv);
   }
-  else if (action === "back-chats"){ stopTypingSignal(); state.typingFrom = null; cancelVoiceRecording(); state.activeConv = null; state.msgDraft = ""; state.msgReactPicker = null; state.msgImage = null; state.msgImagePostId = null; state.msgImageView = null; state.msgVoice = null; state.msgVoicePostId = null; state.msgVoiceDur = 0; render(); loadConversations().then(render); }
+  else if (action === "back-chats"){ stopTypingSignal(); state.typingFrom = null; cancelVoiceRecording(); state.activeConv = null; state.msgDraft = ""; state.msgReactPicker = null; state.msgReplyTo = null; state.msgImage = null; state.msgImagePostId = null; state.msgImageView = null; state.msgVoice = null; state.msgVoicePostId = null; state.msgVoiceDur = 0; render(); loadConversations().then(render); }
   else if (action === "msg-voice-start") startVoiceRecording();
   else if (action === "msg-voice-stop") stopVoiceRecording();
   else if (action === "msg-voice-cancel"){ cancelVoiceRecording(); render(); }
@@ -3727,6 +3819,13 @@ app.addEventListener("click", function(e){
     state.msgDraft = val("msg-input") || state.msgDraft;
     toggleMsgReaction(id, btn.getAttribute("data-react"));
   }
+  else if (action === "msg-reply") startReply(id);
+  else if (action === "msg-reply-cancel"){
+    state.msgDraft = val("msg-input") || state.msgDraft;
+    state.msgReplyTo = null; render();
+    var rf = document.getElementById("msg-input"); if (rf) rf.focus();
+  }
+  else if (action === "msg-reply-jump") jumpToMessage(id);
   else if (action === "edit-profile"){ state.editing = true; state.profileSaved = false; render(); }
   else if (action === "cancel-edit"){ state.editing = false; render(); }
   else if (action === "save-profile") saveProfile();
