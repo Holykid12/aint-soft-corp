@@ -119,6 +119,21 @@ input,textarea{font:inherit;color:var(--text);min-height:36px}
 .msg-form{display:flex;gap:9px;padding:12px 14px calc(12px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));border-top:1px solid rgba(255,255,255,.08);background:rgba(8,8,13,.92);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
 .msg-form input{flex:1;min-width:0;background:rgba(23,23,31,.95);border:1px solid var(--line);border-radius:999px;padding:14px 19px;outline:none;font-size:15.5px;transition:border-color .2s ease,box-shadow .2s ease}
 .mic-btn{width:50px;height:50px;border-radius:50%;background:var(--grad);color:#fff;font-size:19px;flex-shrink:0;box-shadow:var(--glow)}
+.mic-btn:disabled{opacity:.55;box-shadow:none}
+.msg-photo-btn{width:50px;height:50px;border-radius:50%;background:rgba(232,54,79,.14);border:1px solid rgba(232,54,79,.4);font-size:20px;flex-shrink:0;display:grid;place-items:center}
+.msg-photo-btn:disabled{opacity:.55}
+.bubble.has-img{padding:8px 8px 10px}
+.msg-img-btn{display:block;padding:0;min-height:0;border-radius:16px}
+.msg-img{display:block;width:min(260px,62vw);max-height:340px;object-fit:cover;border-radius:16px}
+.msg-caption{display:block;padding:8px 8px 0;white-space:pre-wrap;word-break:break-word}
+.msg-img-preview{display:flex;align-items:center;gap:12px;margin:0 14px;padding:10px 12px;background:rgba(232,54,79,.1);border:1px solid rgba(232,54,79,.35);border-radius:16px}
+.msg-img-preview img{width:54px;height:54px;object-fit:cover;border-radius:12px;flex-shrink:0}
+.msg-img-preview .grow{flex:1;min-width:0;font-size:13.5px;line-height:1.45;color:#ffb3c0}
+.msg-img-remove{width:34px;height:34px;border-radius:50%;background:rgba(0,0,0,.45);color:#fff;font-size:17px;flex-shrink:0;display:grid;place-items:center}
+.msg-img-view{position:fixed;inset:0;z-index:80;background:rgba(0,0,0,.94);display:grid;place-items:center;padding:18px}
+.msg-img-view img{max-width:100%;max-height:86dvh;border-radius:14px;display:block}
+.msg-img-view .cap{color:#fff;text-align:center;font-size:15px;line-height:1.5;margin-top:12px;max-width:440px;white-space:pre-wrap;word-break:break-word}
+.msg-img-close{position:absolute;top:calc(14px + env(safe-area-inset-top,0px));right:16px;width:42px;height:42px;border-radius:50%;background:rgba(255,255,255,.14);color:#fff;font-size:20px;display:grid;place-items:center}
 .person-row{display:flex;align-items:center;gap:13px;padding:13px 18px;flex-wrap:wrap;border-radius:16px}
 .follow-btn{background:var(--grad);color:#fff;font-weight:750;padding:9px 20px;border-radius:999px;font-size:14px;box-shadow:var(--glow)}
 .follow-btn.following{background:rgba(255,255,255,.06);border:1px solid var(--line);color:var(--muted);box-shadow:none}
@@ -571,7 +586,7 @@ setInterval(function(){
       .then(function(res){
         if (res.data && state.activeConv){
           var sig = function(rows){ return rows.map(function(m){ return m.id + ":" + m.body; }).join("|"); };
-          if (sig(res.data) !== sig(state.messages)){ state.messages = res.data; render(); }
+          if (sig(res.data) !== sig(state.messages)){ state.messages = res.data; render(); loadMsgImages(); }
         }
       });
   } else if (state.tab === "feed"){
@@ -590,6 +605,8 @@ var state = {
   people: [], peopleFollowing: {}, peopleLoading: true, peopleError: "", peopleSearch: "",
   conversations: [], localConvs: [], chatsLoading: true, chatsError: "", chatSearch: "", chatPeople: [],
   activeConv: null, messages: [], msgDraft: "", msgReactPicker: null, msgReacting: {},
+  msgImage: null, msgImageBusy: false, msgSending: false, msgImageView: null,
+  msgImages: {}, msgImagesLoading: {}, msgImagePostId: null,
   counts: { posts: 0, followers: 0, following: 0 },
   editing: false, profileSaved: false, editError: "",
   composerImage: null, composerBusy: false, composerText: "", composerHint: "", avatarBusy: false, avatarError: "",
@@ -885,7 +902,8 @@ function cleanBody(body){
   if (quote) text = quote.text;
   var poll = parsePoll(text);
   text = poll ? poll.question : text;
-  return text.replace(/\n?\[\[LINKUP_EDITED\]\]\s*$/, "").trim();
+  return text.replace(/\n?\[\[LINKUP_EDITED\]\]\s*$/, "")
+    .replace(/\n?\[\[LINKUP_CHATIMG\]\]\s*$/, "").trim();
 }
 /* ---------- Edit / delete your own posts ✏️🗑️ ----------
    Editing rewrites the post row's body and stamps a hidden
@@ -914,7 +932,8 @@ function rebuildEditedBody(post, newText){
   var text = String(newText || "").trim();
   if (parseStory(text) || parseQuote(text) || parsePoll(text)
       || text.indexOf("[[LINKUP_EDITED]]") > -1
-      || text.indexOf("[[LINKUP_PINNED]]") > -1)
+      || text.indexOf("[[LINKUP_PINNED]]") > -1
+      || text.indexOf("[[LINKUP_CHATIMG]]") > -1)
     text += "\u200b"; /* typed markers stay plain text */
   var suffix = postMarkerSuffix(post.body);
   if (!text && postImageUrl(post) && !suffix) text = "📷";
@@ -1107,7 +1126,7 @@ async function loadMyPosts(){
     if (state.tab === "profile" && !state.editing) render();
     return;
   }
-  var rows = (res.data || []).filter(function(r){ return !isStoryPost(r); });
+  var rows = (res.data || []).filter(function(r){ return !isStoryPost(r) && !isChatImagePost(r); });
   var ids = rows.map(function(r){ return r.id; });
   var likes = [], commentRows = [];
   if (ids.length){
@@ -1292,6 +1311,14 @@ function parseStory(body){
   return { text: String(body).slice(0, m.index).trim() };
 }
 function isStoryPost(row){ return !!parseStory(row && row.body); }
+/* Chat pictures are stored as hidden post rows (image_url holds the
+   picture, body ends [[LINKUP_CHATIMG]]) because messages.body is
+   capped at 4000 chars — too small for a picture. Hidden rows are
+   filtered out of Feed/Explore/Trending/Saved/profile/counts
+   exactly like stories, so a chat picture never shows as a post. */
+function isChatImagePost(row){
+  return /\n?\[\[LINKUP_CHATIMG\]\]\s*$/.test(String((row && row.body) || ""));
+}
 function storyIsLive(row, now){
   if (!isStoryPost(row)) return false;
   var age = (now || Date.now()) - new Date(row.created_at).getTime();
@@ -1616,7 +1643,7 @@ async function createStory(){
     var ta = document.getElementById("story-text"); if (ta) ta.focus();
     return;
   }
-  if (parseStory(text)) text = text + "\u200b"; /* typed marker stays plain text */
+  if (parseStory(text) || text.indexOf("[[LINKUP_CHATIMG]]") > -1) text = text + "\u200b"; /* typed marker stays plain text */
   state.storyText = text; state.storyHint = ""; state.storyBusy = true; render();
   var row = { author_id: state.me.id, body: (text || "📷") + "\n[[LINKUP_STORY]]" };
   var res;
@@ -1974,7 +2001,7 @@ async function loadFeed(){
   var res = await sb.from("posts").select("*, author:profiles!posts_author_id_fkey(*)")
     .order("created_at", { ascending: false }).limit(80);
   if (res.error){ state.feedError = friendlyAuthError(res.error.message, "posts save on this device until database permissions are opened"); state.feedLoading = false; if (state.tab==="feed" && !state.storyOpen && !state.storyViewer && !state.editPostId) render(); return; }
-  var rows = (res.data || []).filter(function(r){ return !isStoryPost(r); }), ids = rows.map(function(r){ return r.id; });
+  var rows = (res.data || []).filter(function(r){ return !isStoryPost(r) && !isChatImagePost(r); }), ids = rows.map(function(r){ return r.id; });
   var likes = [], commentRows = [];
   if (ids.length){
     var both = await Promise.all([
@@ -2038,7 +2065,7 @@ async function loadNotifications(){
   var follows = res[0].data || [], likes = ids.length ? (res[6].data || []) : [],
       comments = ids.length ? (res[7].data || []) : [];
   var mentionPosts = ((res[4] || {}).data || []).filter(function(r){
-    return !isStoryPost(r) && mentionsMe(cleanBody(r.body)); });
+    return !isStoryPost(r) && !isChatImagePost(r) && mentionsMe(cleanBody(r.body)); });
   var mentionComments = ((res[5] || {}).data || []).filter(function(r){
     return !isMarkerComment(r.body) && !(r.post_id in myPosts) && mentionsMe(r.body); });
   var myMsgs = {};
@@ -2092,7 +2119,7 @@ async function loadNotifications(){
     at: r.created_at, postId: r.post_id, text: "mentioned you in a comment", snippet: snippet(r.body) }); });
   msgReacts.forEach(function(r){ if (actors[r.sender_id]) events.push({ kind: "msgreact", icon: reactionEmoji(r.rid),
     actor: actors[r.sender_id], at: r.at, postId: null,
-    text: "reacted " + reactionEmoji(r.rid) + " to your message", snippet: snippet(r.snippet) }); });
+    text: "reacted " + reactionEmoji(r.rid) + " to your message", snippet: snippet(msgPreview(r.snippet)) }); });
   events.sort(function(a, b){ return new Date(b.at) - new Date(a.at); });
   state.notifications = events.slice(0, 50);
   var seenAt = safeStorage.getItem(notifSeenKey());
@@ -2191,7 +2218,7 @@ async function loadTrending(){
   var res = await sb.from("posts").select("body").order("created_at", { ascending: false }).limit(100);
   if (res.error) return;
   var counts = {};
-  (res.data || []).filter(function(r){ return !isStoryPost(r); }).forEach(function(r){
+  (res.data || []).filter(function(r){ return !isStoryPost(r) && !isChatImagePost(r); }).forEach(function(r){
     var tags = cleanBody(r.body).match(/#[A-Za-z_][A-Za-z0-9_]*/g) || [];
     var seen = {};
     tags.forEach(function(t){ var k = t.slice(1).toLowerCase(); if (!seen[k]){ seen[k] = 1; counts[k] = (counts[k] || 0) + 1; } });
@@ -2230,7 +2257,7 @@ async function runExplore(q){
     if (state.tab === "explore") render();
     return;
   }
-  var rows = (res[0].data || []).filter(function(r){ return !isStoryPost(r); }), ids = rows.map(function(r){ return r.id; });
+  var rows = (res[0].data || []).filter(function(r){ return !isStoryPost(r) && !isChatImagePost(r); }), ids = rows.map(function(r){ return r.id; });
   var likes = [], commentRows = [];
   if (ids.length){
     var both = await Promise.all([
@@ -2322,7 +2349,7 @@ async function loadSavedPosts(){
       ]);
       likes = both[0].data || []; commentRows = both[1].data || [];
     }
-    enrichPosts(rows.filter(function(r){ return !isStoryPost(r); }), likes, commentRows).forEach(function(r){ byId[String(r.id)] = r; });
+    enrichPosts(rows.filter(function(r){ return !isStoryPost(r) && !isChatImagePost(r); }), likes, commentRows).forEach(function(r){ byId[String(r.id)] = r; });
   }
   state.savedPosts = state.savedIds.map(function(id){ return byId[id]; })
     .filter(function(x){ return !!x; });
@@ -2356,7 +2383,7 @@ function startQuoteRepost(id){
 async function createPost(){
   var body = (val("composer") || state.composerText || "").trim(), image = state.composerImage;
   if (state.composerBusy) return;
-  if (parseStory(body) || parseQuote(body) || body.indexOf("[[LINKUP_EDITED]]") > -1 || body.indexOf("[[LINKUP_PINNED]]") > -1) body = body + "\u200b"; /* typed markers stay plain text */
+  if (parseStory(body) || parseQuote(body) || body.indexOf("[[LINKUP_EDITED]]") > -1 || body.indexOf("[[LINKUP_PINNED]]") > -1 || body.indexOf("[[LINKUP_CHATIMG]]") > -1) body = body + "\u200b"; /* typed markers stay plain text */
   if (state.quotePost && state.pollOpen){
     state.composerText = body;
     state.composerHint = "A repost cannot also be a poll — remove the poll (✕ Remove poll) or cancel the repost (✕), then tap Post.";
@@ -2531,7 +2558,7 @@ async function maybeOpenSharedPost(){
   if (!post){
     var res = await sb.from("posts").select("*, author:profiles!posts_author_id_fkey(*)")
       .eq("id", id).maybeSingle();
-    if (!res.data || isStoryPost(res.data)){
+    if (!res.data || isStoryPost(res.data) || isChatImagePost(res.data)){
       state.shareBanner = "🔗 That shared post could not be found — it may have been deleted.";
       if (state.tab === "feed") render();
       return;
@@ -2639,7 +2666,7 @@ async function loadViewProfile(id){
     render(); return;
   }
   state.viewProfile = jobs[0].data;
-  var rows = (jobs[1].data || []).filter(function(r){ return !isStoryPost(r); });
+  var rows = (jobs[1].data || []).filter(function(r){ return !isStoryPost(r) && !isChatImagePost(r); });
   var ids = rows.map(function(r){ return r.id; });
   var likes = [], commentRows = [];
   if (ids.length){
@@ -2652,7 +2679,7 @@ async function loadViewProfile(id){
   if (seq !== viewSeq || state.tab !== "person") return;
   state.viewPosts = sortPinnedFirst(enrichPosts(rows, likes, commentRows));
   state.viewCounts = {
-    posts: (jobs[2].data || []).filter(function(r){ return !isStoryPost(r); }).length,
+    posts: (jobs[2].data || []).filter(function(r){ return !isStoryPost(r) && !isChatImagePost(r); }).length,
     followers: jobs[3].count || 0,
     following: jobs[4].count || 0
   };
@@ -2799,7 +2826,7 @@ async function loadConversations(){
     var last = msgs.find(function(m){ return m.conversation_id === c.id && !msgReaction(m.body); });
     return Object.assign({}, c, {
       other: otherRow ? otherRow.profile : null,
-      last_message: last ? last.body : null,
+      last_message: last ? msgPreview(last.body) : null,
       last_at: last ? last.created_at : c.created_at
     });
   });
@@ -2841,28 +2868,56 @@ function conversationHtml(){
     + '</div>'
     + '<div class="messages" id="messages">';
   var visible = state.messages.filter(function(m){ return !msgReaction(m.body); });
-  if (!visible.length) h += '<p class="empty">No messages yet. Say hello 👋</p>';
-  else h += '<p class="note" style="text-align:center;padding:0 10px 4px">Tap 😊 React under any message to react to it</p>';
+  if (!visible.length) h += '<p class="empty">No messages yet. Say hello 👋<br>Tap 📷 below to send a picture.</p>';
+  else h += '<p class="note" style="text-align:center;padding:0 10px 4px">Tap 📷 to send a picture · tap a picture to view it big · 😊 React under any message</p>';
   h += visible.map(function(m){
     var mine = m.sender_id === state.me.id;
-    return '<div class="msg-wrap '+(mine?"me":"them")+'"><div class="bubble '+(mine?"me":"them")+'">'+esc(m.body)
+    var pic = msgImage(m.body);
+    var picUrl = pic ? (pic.url || state.msgImages[pic.postId]) : null;
+    var inner = pic
+      ? (picUrl
+          ? '<button class="msg-img-btn" data-action="msg-img-open" data-id="'+esc(m.id)+'" aria-label="View picture full-screen">'
+            + '<img class="msg-img" src="'+esc(picUrl)+'" alt="Picture message"></button>'
+          : '<span class="msg-caption">'+(pic.postId in state.msgImages
+              ? "📷 Picture unavailable" : "📷 Loading picture…")+'</span>')
+        + (pic.caption ? '<span class="msg-caption">'+esc(pic.caption)+'</span>' : '')
+      : esc(m.body);
+    return '<div class="msg-wrap '+(mine?"me":"them")+'"><div class="bubble '+(mine?"me":"them")+(pic?" has-img":"")+'">'+inner
       + '<span class="t">'+clockTime(m.created_at)+(mine?" ✓✓":"")+'</span></div>'
       + msgReactHtml(m) + '</div>';
   }).join("");
   h += '</div>';
   if (state.chatsError) h += '<p class="note">' + esc(state.chatsError) + '</p>';
-  h += '<div class="msg-form"><input id="msg-input" placeholder="Message…" maxlength="4000" value="'+esc(state.msgDraft)+'">'
-    + '<button class="mic-btn" data-action="send-msg" aria-label="Send">➤</button></div></div>';
+  if (state.msgImage){
+    h += '<div class="msg-img-preview"><img src="'+esc(state.msgImage)+'" alt="Picture ready to send">'
+      + '<span class="grow"><b>Picture ready 📷</b><br>Add a caption below if you like, then tap ➤ to send.</span>'
+      + '<button class="msg-img-remove" data-action="msg-img-remove" aria-label="Remove picture">✕</button></div>';
+  }
+  h += '<div class="msg-form">'
+    + '<button class="msg-photo-btn" data-action="msg-img-attach" aria-label="Send a picture"'
+    + (state.msgImageBusy || state.msgSending ? ' disabled' : '')+'>'+(state.msgImageBusy ? "…" : "📷")+'</button>'
+    + '<input id="msg-input" placeholder="'+(state.msgImage ? "Caption (optional)…" : "Message…")+'" maxlength="4000" value="'+esc(state.msgDraft)+'">'
+    + '<input type="file" id="msg-image-input" class="file-input" accept="image/*" aria-label="Choose a picture to send">'
+    + '<button class="mic-btn" data-action="send-msg" aria-label="Send"'
+    + (state.msgSending || state.msgImageBusy ? ' disabled' : '')+'>'+(state.msgSending ? "…" : "➤")+'</button></div></div>';
+  if (state.msgImageView){
+    h += '<div class="msg-img-view" data-action="msg-img-close" role="dialog" aria-label="Picture">'
+      + '<button class="msg-img-close" data-action="msg-img-close" aria-label="Close picture">✕</button>'
+      + '<div><img src="'+esc(state.msgImageView.url)+'" alt="Picture message">'
+      + (state.msgImageView.caption ? '<p class="cap">'+esc(state.msgImageView.caption)+'</p>' : '')
+      + '</div></div>';
+  }
   return h;
 }
 function scrollMessages(){ var el = document.getElementById("messages"); if (el) el.scrollTop = el.scrollHeight; }
 async function openConversation(conv){
   state.activeConv = conv; state.chatsError = ""; state.msgDraft = ""; state.msgReactPicker = null;
+  state.msgImage = null; state.msgImagePostId = null; state.msgImageView = null;
   if (conv.local_only){ state.messages = conv.local_messages || []; render(); return; }
   state.messages = []; render();
   var res = await sb.from("messages").select("*").eq("conversation_id", conv.id)
     .order("created_at", { ascending: true }).limit(200);
-  if (state.activeConv && state.activeConv.id === conv.id){ state.messages = res.data || []; render(); }
+  if (state.activeConv && state.activeConv.id === conv.id){ state.messages = res.data || []; render(); loadMsgImages(); }
   if (msgChannel) sb.removeChannel(msgChannel);
   msgChannel = sb.channel("messages-" + conv.id)
     .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: "conversation_id=eq." + conv.id },
@@ -2870,7 +2925,7 @@ async function openConversation(conv){
         var msg = payload.new;
         if (!state.messages.some(function(m){ return m.id === msg.id; })){
           state.messages.push(msg);
-          if (state.activeConv && state.activeConv.id === conv.id) render();
+          if (state.activeConv && state.activeConv.id === conv.id){ render(); loadMsgImages(); }
         }
       }).subscribe();
 }
@@ -2882,30 +2937,122 @@ async function openWith(otherId){
   var conv = list.find(function(c){ return c.id === id; });
   if (conv) openConversation(conv); else render();
 }
+/* ---------- Picture messages 📷💬 ----------
+   Tap 📷 in a chat, pick a picture (compressed on the phone),
+   add an optional caption, tap ➤. messages.body is capped at
+   4000 chars, so the picture itself is stored in posts.image_url
+   on a hidden post row ([[LINKUP_CHATIMG]], filtered out of
+   Feed/Profile/Explore/counts like stories) and the message row
+   carries a small marker [[LINKUP_MSG_IMG:<postId>|<caption>]].
+   Device-local chats keep the picture inline instead. Tap a
+   picture bubble to view it full-screen; the chat list and
+   reaction notifications show "📷 Picture", never the marker,
+   and typing the marker yourself sends it as a normal message. */
+function msgImage(body){
+  var text = String(body || "");
+  var m = text.match(/^\[\[LINKUP_MSG_IMG:([A-Za-z0-9-]{8,64})\|([^\]]*)\]\]$/);
+  if (m){
+    var caption;
+    try { caption = decodeURIComponent(m[2]); } catch(e){ return null; }
+    if (caption.length > 500) return null;
+    return { postId: m[1], caption: caption, url: null };
+  }
+  if (text.length > 520000) return null;
+  m = text.match(/^\[\[LINKUP_MSG_IMG:([^|\]]*)\|(data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+)\]\]$/);
+  if (!m) return null;
+  var localCaption;
+  try { localCaption = decodeURIComponent(m[1]); } catch(e){ return null; }
+  if (localCaption.length > 500) return null;
+  return { postId: null, caption: localCaption, url: m[2] };
+}
+function msgPreview(body){
+  var pic = msgImage(body);
+  if (pic) return "📷 Picture" + (pic.caption ? ": " + pic.caption : "");
+  return String(body || "");
+}
+/* Fetch picture URLs for any picture messages not cached yet. */
+async function loadMsgImages(){
+  var want = {};
+  state.messages.forEach(function(m){
+    var pic = msgImage(m.body);
+    if (pic && pic.postId && !(pic.postId in state.msgImages)
+        && !state.msgImagesLoading[pic.postId]) want[pic.postId] = true;
+  });
+  var ids = Object.keys(want);
+  if (!ids.length) return;
+  ids.forEach(function(id){ state.msgImagesLoading[id] = true; });
+  var res = await sb.from("posts").select("id,image_url").in("id", ids);
+  ids.forEach(function(id){ delete state.msgImagesLoading[id]; });
+  if (res.error) return; /* bubbles keep "Loading picture…", next refresh retries */
+  var found = {};
+  (res.data || []).forEach(function(r){ found[r.id] = safeImgUrl(r.image_url); });
+  ids.forEach(function(id){ state.msgImages[id] = found[id] || null; });
+  if (state.tab === "chats" && state.activeConv){
+    var wasTyping = document.activeElement && document.activeElement.id === "msg-input";
+    render();
+    if (wasTyping) refocus("msg-input");
+  }
+}
 async function sendMessage(){
-  var body = val("msg-input").trim(); if (!body || !state.activeConv) return;
-  if (msgReaction(body)) body += "\u200b"; /* typed marker stays a normal message */
-  state.msgDraft = ""; state.msgReactPicker = null;
+  if (state.msgSending || state.msgImageBusy || !state.activeConv) return;
+  var caption = val("msg-input").trim();
+  var picUrl = state.msgImage;
+  if (!caption && !picUrl) return;
+  if (picUrl && caption.length > 500){
+    state.chatsError = "That caption is too long for a picture (500 characters max) — shorten it and tap ➤ again. Your picture is still attached.";
+    render(); return;
+  }
+  state.msgSending = true; state.msgReactPicker = null; render();
+  var body = caption;
+  if (picUrl && state.activeConv.local_only){
+    body = "[[LINKUP_MSG_IMG:" + encodeURIComponent(caption) + "|" + picUrl + "]]";
+  } else if (picUrl){
+    if (!state.msgImagePostId){
+      var up = await sb.from("posts")
+        .insert({ author_id: state.me.id, body: "📷\n[[LINKUP_CHATIMG]]", image_url: picUrl })
+        .select().single();
+      if (up.error || !up.data){
+        state.msgSending = false;
+        state.chatsError = "That picture did not upload"
+          + (up.error && up.error.message ? " (" + up.error.message + ")" : "")
+          + " — it is still attached, check your connection and tap ➤ again.";
+        render();
+        var el1 = document.getElementById("msg-input"); if (el1) el1.focus();
+        return;
+      }
+      state.msgImagePostId = up.data.id;
+      state.msgImages[up.data.id] = picUrl;
+    }
+    body = "[[LINKUP_MSG_IMG:" + state.msgImagePostId + "|" + encodeURIComponent(caption) + "]]";
+  } else if (msgReaction(body) || msgImage(body)){
+    body += "\u200b"; /* typed marker stays a normal message */
+  }
   var res = state.activeConv.local_only
     ? { error: { message: "local conversation" } }
     : await sb.from("messages")
       .insert({ conversation_id: state.activeConv.id, sender_id: state.me.id, body: body }).select().single();
-  if (res.error){
+  state.msgSending = false;
+  if (res.error && !state.activeConv.local_only){
+    /* Keep picture + caption attached so one more tap retries
+       (the uploaded picture is reused, not uploaded twice). */
+    state.chatsError = "That " + (picUrl ? "picture" : "message") + " did not send"
+      + (res.error.message ? " (" + res.error.message + ")" : "")
+      + " — it is still here, check your connection and tap ➤ again.";
+    render();
+    var el0 = document.getElementById("msg-input"); if (el0) el0.focus();
+    return;
+  }
+  state.msgDraft = ""; state.msgImage = null; state.msgImagePostId = null; state.chatsError = "";
+  if (res.error){ /* device-local conversation */
     var localMsg = { id: "local-" + Date.now(), conversation_id: state.activeConv.id,
       sender_id: state.me.id, body: body, created_at: new Date().toISOString() };
     state.messages.push(localMsg);
-    if (state.activeConv.local_only){
-      state.activeConv.local_messages = state.messages;
-      state.activeConv.last_message = body; state.activeConv.last_at = localMsg.created_at;
-    } else {
-      state.chatsError = friendlyAuthError(res.error.message, "messages save on this device until database permissions are opened");
-    }
-    render();
-    var el2 = document.getElementById("msg-input"); if (el2) el2.focus();
-    return;
+    state.activeConv.local_messages = state.messages;
+    state.activeConv.last_message = msgPreview(body); state.activeConv.last_at = localMsg.created_at;
+  } else if (res.data && !state.messages.some(function(m){ return m.id === res.data.id; })){
+    state.messages.push(res.data);
   }
-  if (res.data && !state.messages.some(function(m){ return m.id === res.data.id; })) state.messages.push(res.data);
-  render();
+  render(); scrollMessages();
   var el = document.getElementById("msg-input"); if (el) el.focus();
 }
 
@@ -2961,7 +3108,7 @@ async function refreshMessages(){
   var convId = state.activeConv.id;
   var res = await sb.from("messages").select("*").eq("conversation_id", convId)
     .order("created_at", { ascending: true }).limit(200);
-  if (res.data && state.activeConv && state.activeConv.id === convId) state.messages = res.data;
+  if (res.data && state.activeConv && state.activeConv.id === convId){ state.messages = res.data; loadMsgImages(); }
 }
 async function toggleMsgReaction(id, rid){
   if (!state.activeConv || state.msgReacting[id]
@@ -3068,7 +3215,7 @@ async function loadCounts(){
     sb.from("follows").select("following_id", { count: "exact", head: true }).eq("follower_id", state.me.id)
   ]);
   state.counts = {
-    posts: (all[0].data || []).filter(function(r){ return !isStoryPost(r); }).length,
+    posts: (all[0].data || []).filter(function(r){ return !isStoryPost(r) && !isChatImagePost(r); }).length,
     followers: all[1].count || 0, following: all[2].count || 0
   };
   if (state.tab === "profile" && !state.editing) render();
@@ -3101,7 +3248,7 @@ function switchTab(tab){
   if (tab !== "feed" && state.storyViewer){ clearStoryTimer(); state.storyViewer = null; state.storyDeleteArm = null; }
   state.tab = tab; state.profileSaved = false; state.deleteArmId = null; state.postNote = "";
   if (tab !== "feed" && tab !== "profile") state.themeNote = "";
-  if (tab !== "chats") state.activeConv = null;
+  if (tab !== "chats"){ state.activeConv = null; state.msgImage = null; state.msgImagePostId = null; state.msgImageView = null; }
   render();
   if (tab === "feed"){ loadBerrySuggestion(); loadFeed(); loadStories(); loadNotifications(); loadFollowingIds(); }
   if (tab === "chats" && !state.activeConv) loadConversations().then(render);
@@ -3234,8 +3381,27 @@ app.addEventListener("click", function(e){
     var conv = state.conversations.find(function(c){ return c.id === id; });
     if (conv) openConversation(conv);
   }
-  else if (action === "back-chats"){ state.activeConv = null; state.msgDraft = ""; state.msgReactPicker = null; render(); loadConversations().then(render); }
+  else if (action === "back-chats"){ state.activeConv = null; state.msgDraft = ""; state.msgReactPicker = null; state.msgImage = null; state.msgImagePostId = null; state.msgImageView = null; render(); loadConversations().then(render); }
   else if (action === "send-msg") sendMessage();
+  else if (action === "msg-img-attach"){
+    state.msgDraft = val("msg-input") || state.msgDraft;
+    var mi = document.getElementById("msg-image-input"); if (mi) mi.click();
+  }
+  else if (action === "msg-img-remove"){
+    state.msgDraft = val("msg-input") || state.msgDraft;
+    state.msgImage = null; state.msgImagePostId = null; render();
+    var mf = document.getElementById("msg-input"); if (mf) mf.focus();
+  }
+  else if (action === "msg-img-open"){
+    var pm = state.messages.find(function(m){ return String(m.id) === String(id); });
+    var pic = pm && msgImage(pm.body);
+    var url = pic && (pic.url || state.msgImages[pic.postId]);
+    if (pic && url){
+      state.msgDraft = val("msg-input") || state.msgDraft;
+      state.msgImageView = { url: url, caption: pic.caption }; render();
+    } else if (pic) loadMsgImages();
+  }
+  else if (action === "msg-img-close"){ state.msgImageView = null; render(); }
   else if (action === "msg-react-picker"){
     state.msgDraft = val("msg-input") || state.msgDraft;
     state.msgReactPicker = state.msgReactPicker === String(id) ? null : String(id);
@@ -3318,6 +3484,19 @@ app.addEventListener("change", async function(e){
     render();
   }
   if (e.target.id === "avatar-input" && e.target.files && e.target.files[0]) changeAvatar(e.target.files[0]);
+  if (e.target.id === "msg-image-input" && e.target.files && e.target.files[0]){
+    state.msgDraft = val("msg-input") || state.msgDraft;
+    state.msgImageBusy = true; render();
+    try {
+      var dataUrl = await compressImage(e.target.files[0], 900, false);
+      if (dataUrl.length > 380000) throw new Error("That picture is too detailed to send — try a smaller or simpler one.");
+      state.msgImage = dataUrl; state.msgImagePostId = null; state.chatsError = "";
+    } catch(err){ state.chatsError = err.message; }
+    state.msgImageBusy = false;
+    e.target.value = "";
+    render();
+    var mi2 = document.getElementById("msg-input"); if (mi2) mi2.focus();
+  }
 });
 app.addEventListener("keydown", function(e){
   if (mentionCtx && e.target.id === mentionCtx.inputId){
@@ -3328,6 +3507,7 @@ app.addEventListener("keydown", function(e){
       e.preventDefault(); pickMention(mentionCtx.items[mentionCtx.active].username); return;
     }
   }
+  if (e.key === "Escape" && state.msgImageView){ state.msgImageView = null; render(); return; }
   if (e.key === "Escape" && state.editPostId && !state.editPostBusy){ cancelEditPost(); return; }
   if (e.key === "Escape" && state.tab === "person" && !state.storyViewer){ closeProfile(); return; }
   if (e.key === "Escape" && state.storyViewer){ closeStoryViewer(); return; }
