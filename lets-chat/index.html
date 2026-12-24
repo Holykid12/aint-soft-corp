@@ -441,6 +441,15 @@ html[data-theme="light"] .streak-days{color:#c2410c}
 .msg-reply-banner .grow{flex:1;min-width:0;font-size:13.5px;line-height:1.45;color:var(--text)}
 .msg-reply-banner .q-text{display:block;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .msg-wrap.flash .bubble{outline:3px solid #ffd166;outline-offset:2px}
+/* ---------- Forward a message ↪️ ---------- */
+.fwd-label{display:block;font-size:11.5px;font-weight:850;letter-spacing:.04em;opacity:.75;margin-bottom:5px}
+.fwd-panel{margin:0 14px 8px;padding:12px;border-radius:16px;background:linear-gradient(160deg,rgba(232,54,79,.14),rgba(123,47,247,.14));border:1px solid rgba(232,54,79,.45)}
+.fwd-head{display:flex;align-items:center;gap:10px;font-weight:850;font-size:14.5px}
+.fwd-head .grow{flex:1;min-width:0}
+.fwd-preview{color:var(--muted);font-size:13px;line-height:1.45;margin:6px 0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fwd-sub{font-size:11.5px;font-weight:850;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:10px 2px 2px}
+.fwd-panel .chat-row{padding:10px 8px;border-radius:12px}
+.fwd-panel .chat-row:disabled{opacity:.55}
 /* ---------- Quote reposts 🔁 ---------- */
 .quote-card{display:block;width:100%;text-align:left;margin-top:12px;padding:13px 15px;border-radius:16px;background:rgba(255,255,255,.04);border:1px solid rgba(232,54,79,.35);color:var(--text)}
 .quote-card:active{transform:none;opacity:.8}
@@ -782,7 +791,7 @@ var state = {
   berry: null, berryFollowing: false, berryFollowedFromCard: false, berryDismissed: false, berryBusy: false,
   people: [], peopleFollowing: {}, peopleLoading: true, peopleError: "", peopleSearch: "",
   conversations: [], localConvs: [], chatsLoading: true, chatsError: "", chatSearch: "", chatPeople: [], chatUnread: 0,
-  activeConv: null, messages: [], msgDraft: "", msgReactPicker: null, msgReacting: {}, msgReplyTo: null, msgPinBusy: false,
+  activeConv: null, messages: [], msgDraft: "", msgReactPicker: null, msgReacting: {}, msgReplyTo: null, msgPinBusy: false, msgFwdId: null, msgFwdBusy: false, msgFwdPeople: [], msgFwdLoading: false,
   msgImage: null, msgImageBusy: false, msgSending: false, msgImageView: null,
   msgImages: {}, msgImagesLoading: {}, msgImagePostId: null,
   msgVoice: null, msgVoiceDur: 0, msgVoicePostId: null, voiceRecording: false, voiceRecSecs: 0,
@@ -4021,10 +4030,11 @@ function conversationHtml(){
   var seenIdx = seenUpToIndex(visible), lastOwnIdx = -1;
   visible.forEach(function(m, i){ if (m.sender_id === state.me.id) lastOwnIdx = i; });
   if (!visible.length) h += '<p class="empty">No messages yet. Say hello 👋<br>Tap 📷 to send a picture, or 🎙️ for a voice note.</p>';
-  else h += '<p class="note" style="text-align:center;padding:0 10px 4px">📷 picture · 🎙️ voice note · 😊 React, ↩️ Reply or 📌 Pin under any message · ✓ sent, blue ✓✓ seen · your own messages can be ✏️ edited or 🗑️ deleted</p>';
+  else h += '<p class="note" style="text-align:center;padding:0 10px 4px">📷 picture · 🎙️ voice note · 😊 React, ↩️ Reply, 📌 Pin or ↪️ Forward under any message · ✓ sent, blue ✓✓ seen · your own messages can be ✏️ edited or 🗑️ deleted</p>';
   h += visible.map(function(m, idx){
     var mine = m.sender_id === state.me.id;
-    var reply = msgReply(m.body);
+    var fwd = msgForward(m.body);
+    var reply = msgReply(fwd ? fwd.rest : m.body);
     var pic = msgImage(m.body);
     var picUrl = pic ? (pic.url || state.msgImages[pic.postId]) : null;
     var voice = pic ? null : msgVoice(m.body);
@@ -4044,12 +4054,12 @@ function conversationHtml(){
           : '<span class="msg-caption">'+(pic.postId in state.msgImages
               ? "📷 Picture unavailable" : "📷 Loading picture…")+'</span>')
         + (pic.caption ? '<span class="msg-caption">'+esc(pic.caption)+'</span>' : '')
-      : esc(stripMsgEdited(reply ? reply.rest : m.body).text);
+      : esc(stripMsgEdited(reply ? reply.rest : (fwd ? fwd.rest : m.body)).text);
     var quote = reply
       ? '<button class="msg-quote" data-action="msg-reply-jump" data-id="'+esc(reply.target)+'" aria-label="Jump to the original message from '+esc(reply.name)+'">'
         + '<span class="q-name">↩️ '+esc(reply.name)+'</span><span class="q-text">'+esc(reply.snippet)+'</span></button>'
       : '';
-    return '<div class="msg-wrap '+(mine?"me":"them")+'" id="msg-'+esc(m.id)+'"><div class="bubble '+(mine?"me":"them")+(pic?" has-img":"")+'">'+quote+inner
+    return '<div class="msg-wrap '+(mine?"me":"them")+'" id="msg-'+esc(m.id)+'"><div class="bubble '+(mine?"me":"them")+(pic?" has-img":"")+'">'+quote+(fwd ? '<span class="fwd-label">↪️ Forwarded</span>' : '')+inner
       + '<span class="t">'+clockTime(m.created_at)+(isEditedMsg(m.body) ? " · edited ✏️" : "")
       + (mine ? (idx <= seenIdx ? ' <span class="tick-seen" title="Seen">✓✓</span>' : ' <span title="Sent">✓</span>') : "")
       + '</span></div>'
@@ -4081,6 +4091,7 @@ function conversationHtml(){
       + '<span class="q-text">'+esc(state.msgReplyTo.snippet)+'</span></span>'
       + '<button class="msg-img-remove" data-action="msg-reply-cancel" aria-label="Cancel reply">✕</button></div>';
   }
+  h += forwardPanelHtml();
   h += '<div class="msg-form">' 
     + '<button class="msg-photo-btn" data-action="msg-img-attach" aria-label="Send a picture"'
     + (state.msgImageBusy || state.msgSending || state.voiceRecording ? ' disabled' : '')+'>'+(state.msgImageBusy ? "…" : "📷")+'</button>'
@@ -4156,7 +4167,7 @@ function typingHtml(){
     + '<div class="typing-label">' + name + ' is typing…</div>';
 }
 async function openConversation(conv){
-  state.activeConv = conv; state.chatsError = ""; state.msgDraft = state.pendingMsgDraft || ""; state.pendingMsgDraft = ""; state.msgReactPicker = null; state.msgReplyTo = null;
+  state.activeConv = conv; state.chatsError = ""; state.msgDraft = state.pendingMsgDraft || ""; state.pendingMsgDraft = ""; state.msgReactPicker = null; state.msgReplyTo = null; state.msgFwdId = null; state.msgFwdBusy = false;
   state.editMsgId = null; state.editMsgText = ""; state.editMsgError = ""; state.deleteMsgArmId = null; state.msgNote = "";
   state.msgImage = null; state.msgImagePostId = null; state.msgImageView = null;
   cancelVoiceRecording(); state.msgVoice = null; state.msgVoicePostId = null; state.msgVoiceDur = 0;
@@ -4235,12 +4246,15 @@ function isEditedMsg(body){ return stripMsgEdited(body).edited; }
 function editableMsgText(m){
   var pic = msgImage(m.body); if (pic) return pic.caption;
   var voice = msgVoice(m.body); if (voice) return voice.caption;
-  var reply = msgReply(m.body);
-  return stripMsgEdited(reply ? reply.rest : m.body).text;
+  var fwd = msgForward(m.body);
+  var reply = msgReply(fwd ? fwd.rest : m.body);
+  return stripMsgEdited(reply ? reply.rest : (fwd ? fwd.rest : m.body)).text;
 }
 function rebuildEditedMsgBody(m, text){
-  var reply = msgReply(m.body);
-  var prefix = reply ? msgReplyPrefix({ id: reply.target, name: reply.name, snippet: reply.snippet }) : "";
+  var fwd = msgForward(m.body);
+  var reply = msgReply(fwd ? fwd.rest : m.body);
+  var prefix = (fwd ? MSG_FWD_PREFIX : "")
+    + (reply ? msgReplyPrefix({ id: reply.target, name: reply.name, snippet: reply.snippet }) : "");
   var pic = msgImage(m.body), voice = pic ? null : msgVoice(m.body), core;
   if (pic) core = pic.postId
     ? "[[LINKUP_MSG_IMG:" + pic.postId + "|" + encodeURIComponent(text) + "]]"
@@ -4251,7 +4265,7 @@ function rebuildEditedMsgBody(m, text){
   else {
     core = text;
     if (msgReply(core)) core = "\u200b" + core;
-    else if (msgReaction(core) || msgSeen(core) || msgPin(core) || msgImage(core) || msgVoice(core) || isEditedMsg(core)) core += "\u200b";
+    else if (msgForward(core) || msgReaction(core) || msgSeen(core) || msgPin(core) || msgImage(core) || msgVoice(core) || isEditedMsg(core)) core += "\u200b";
   }
   return prefix + core + MSG_EDITED_SUFFIX;
 }
@@ -4263,6 +4277,7 @@ function msgEditHtml(m){
     + (pic ? '<p class="edit-post-note">📷 You are editing the caption — the picture stays.</p>' : "")
     + (voice ? '<p class="edit-post-note">🎙️ You are editing the caption — the voice note stays.</p>' : "")
     + (msgReply(m.body) ? '<p class="edit-post-note">↩️ The quoted message above stays.</p>' : "")
+    + (msgForward(m.body) ? '<p class="edit-post-note">↪️ The Forwarded label stays.</p>' : "")
     + (state.editMsgError ? '<p class="edit-post-error">' + esc(state.editMsgError) + '</p>' : "")
     + '<div class="edit-post-row"><button class="edit-cancel-btn" data-action="msg-edit-cancel">Cancel</button>'
     + '<button class="edit-save-btn" data-action="msg-edit-save" data-id="' + esc(m.id) + '"'
@@ -4382,7 +4397,7 @@ function startReply(id){
   var name = mine ? "You"
     : ((state.activeConv && state.activeConv.other
         && (state.activeConv.other.display_name || state.activeConv.other.username)) || "Them");
-  var snippet = msgPreview(msgReply(m.body) ? msgReply(m.body).rest : m.body);
+  var snippet = msgPreview(m.body);
   if (snippet.length > 120) snippet = snippet.slice(0, 120) + "…";
   state.msgDraft = val("msg-input") || state.msgDraft;
   state.msgReplyTo = { id: String(m.id), name: String(name).slice(0, 60), snippet: snippet };
@@ -4403,6 +4418,7 @@ function jumpToMessage(id){
 }
 function msgImage(body){
   var text = String(body || "");
+  var f = msgForward(text); if (f) text = f.rest;
   var r = msgReply(text); if (r) text = r.rest;
   text = stripMsgEdited(text).text;
   var m = text.match(/^\[\[LINKUP_MSG_IMG:([A-Za-z0-9-]{8,64})\|([^\]]*)\]\]$/);
@@ -4421,12 +4437,14 @@ function msgImage(body){
   return { postId: null, caption: localCaption, url: m[2] };
 }
 function msgPreview(body){
-  var reply = msgReply(body);
+  var fwd = msgForward(body);
+  var reply = msgReply(fwd ? fwd.rest : body);
+  var tag = (fwd ? "↪️ Forwarded: " : "") + (reply ? "↩️ " : "");
   var pic = msgImage(body);
-  if (pic) return (reply ? "↩️ " : "") + "📷 Picture" + (pic.caption ? ": " + pic.caption : "");
+  if (pic) return tag + "📷 Picture" + (pic.caption ? ": " + pic.caption : "");
   var voice = msgVoice(body);
-  if (voice) return (reply ? "↩️ " : "") + "🎙️ Voice note · " + voiceDurLabel(voice.dur) + (voice.caption ? ": " + voice.caption : "");
-  return (reply ? "↩️ " : "") + stripMsgEdited(reply ? reply.rest : (body || "")).text;
+  if (voice) return tag + "🎙️ Voice note · " + voiceDurLabel(voice.dur) + (voice.caption ? ": " + voice.caption : "");
+  return tag + stripMsgEdited(reply ? reply.rest : (fwd ? fwd.rest : (body || ""))).text;
 }
 /* Fetch picture URLs for any picture messages not cached yet. */
 async function loadMsgImages(){
@@ -4473,6 +4491,7 @@ function safeAudioUrl(u){
 }
 function msgVoice(body){
   var text = String(body || "");
+  var f = msgForward(text); if (f) text = f.rest;
   var r = msgReply(text); if (r) text = r.rest;
   text = stripMsgEdited(text).text;
   var m = text.match(/^\[\[LINKUP_MSG_VOICE:([A-Za-z0-9-]{8,64})\|(\d{1,3})\|([^\]]*)\]\]$/);
@@ -4683,8 +4702,8 @@ async function sendMessage(){
       state.msgImages[up.data.id] = picUrl;
     }
     body = "[[LINKUP_MSG_IMG:" + state.msgImagePostId + "|" + encodeURIComponent(caption) + "]]";
-  } else if (msgReply(body)){
-    body = "\u200b" + body; /* typed reply marker stays a normal message */
+  } else if (msgReply(body) || msgForward(body)){
+    body = "\u200b" + body; /* typed reply/forward marker stays a normal message */
   } else if (msgReaction(body) || msgSeen(body) || msgPin(body) || msgImage(body) || msgVoice(body) || isEditedMsg(body)){
     body += "\u200b"; /* typed marker stays a normal message */
   }
@@ -4724,6 +4743,193 @@ async function sendMessage(){
   }
   render(); scrollMessages();
   var el = document.getElementById("msg-input"); if (el) el.focus();
+}
+
+/* ---------- Forward a message ↪️💬 ----------
+   Tap ↪️ Forward under any message, pick one of your chats (or
+   someone new), and the message lands there labelled
+   "↪️ Forwarded" — text, picture and voice note all forward for
+   real, cross-user, with no schema change: the new message body
+   starts with a hidden [[LINKUP_MSG_FWD]] marker and the rest is
+   the original message (its reply quote and edited stamp are
+   dropped, like WhatsApp). The marker never displays raw — the
+   bubble shows the Forwarded label and the chat list shows
+   "↪️ Forwarded: …" — and typing the marker yourself sends it as
+   a normal message. A picture/voice note that only exists on
+   this device is uploaded first when forwarding to a real chat;
+   forwarding into a device-only chat keeps it on the device and
+   says so plainly. If a send fails, the panel stays open so one
+   more tap retries — nothing is faked. */
+var MSG_FWD_PREFIX = "[[LINKUP_MSG_FWD]]\n";
+function msgForward(body){
+  var t = String(body || "");
+  if (t.indexOf(MSG_FWD_PREFIX) !== 0) return null;
+  var rest = t.slice(MSG_FWD_PREFIX.length);
+  return rest ? { rest: rest } : null;
+}
+function forwardCoreBody(m){
+  var fwd = msgForward(m.body);
+  var core = fwd ? fwd.rest : String(m.body || "");
+  var reply = msgReply(core);
+  if (reply) core = reply.rest;
+  return stripMsgEdited(core).text;
+}
+async function startForward(id){
+  var m = state.messages.find(function(x){ return String(x.id) === String(id); });
+  if (!m || isMsgMarker(m.body) || state.msgFwdBusy) return;
+  state.msgDraft = val("msg-input") || state.msgDraft;
+  state.msgFwdId = state.msgFwdId === String(id) ? null : String(id);
+  state.msgReactPicker = null; state.msgNote = "";
+  render();
+  if (!state.msgFwdId) return;
+  state.msgFwdLoading = true; render();
+  var jobs = [];
+  if (!state.conversations.length) jobs.push(loadConversations());
+  if (!state.session || !state.session.local_only){
+    jobs.push(sb.from("profiles").select("*").neq("id", state.me.id).limit(50)
+      .then(function(res){
+        var rows = (res && res.data) || [];
+        rows.sort(function(a,b){ return Number(isBerry(b)) - Number(isBerry(a)); });
+        state.msgFwdPeople = rows;
+      }));
+  }
+  await Promise.all(jobs);
+  state.msgFwdLoading = false;
+  if (state.msgFwdId) renderKeepMsgFocus();
+}
+function forwardPanelHtml(){
+  if (!state.msgFwdId) return "";
+  var m = state.messages.find(function(x){ return String(x.id) === state.msgFwdId; });
+  if (!m) return "";
+  var busy = state.msgFwdBusy;
+  var h = '<div class="fwd-panel" role="group" aria-label="Forward message">'
+    + '<div class="fwd-head"><span class="grow">↪️ Forward to…</span>'
+    + '<button class="msg-img-remove" data-action="msg-forward-cancel" aria-label="Cancel forwarding"'
+    + (busy ? " disabled" : "") + '>✕</button></div>'
+    + '<p class="fwd-preview">' + esc(msgPreview(m.body)) + '</p>';
+  if (state.msgFwdLoading){
+    h += '<p class="drafts-note">Loading your chats…</p></div>';
+    return h;
+  }
+  var convs = state.conversations.filter(function(c){
+    return c.other && (!state.activeConv || c.id !== state.activeConv.id);
+  });
+  var inConv = {};
+  state.conversations.forEach(function(c){ if (c.other) inConv[c.other.id] = true; });
+  var people = state.msgFwdPeople.filter(function(p){ return !inConv[p.id]; });
+  if (!convs.length && !people.length){
+    h += '<p class="drafts-note">No other chat to forward to yet — start a chat with someone first, then come back and tap ↪️ Forward.</p></div>';
+    return h;
+  }
+  if (convs.length){
+    h += '<p class="fwd-sub">Your chats</p>' + convs.map(function(c){
+      return '<button class="chat-row" data-action="msg-forward-conv" data-id="' + esc(c.id) + '"'
+        + (busy ? " disabled" : "") + '>' + avatarHtml(c.other)
+        + '<div class="grow"><div class="chat-name">' + displayName(c.other) + badge(c.other) + '</div>'
+        + '<div class="chat-last">@' + esc(c.other.username || "") + (c.local_only ? " · on this device only" : "") + '</div></div>'
+        + '<span aria-hidden="true">↪️</span></button>';
+    }).join("");
+  }
+  if (people.length){
+    h += '<p class="fwd-sub">Start a new chat</p>' + people.map(function(p){
+      return '<button class="chat-row" data-action="msg-forward-person" data-id="' + esc(p.id) + '"'
+        + (busy ? " disabled" : "") + '>' + avatarHtml(p)
+        + '<div class="grow"><div class="chat-name">' + displayName(p) + badge(p) + '</div>'
+        + '<div class="chat-last">@' + esc(p.username || "") + '</div></div>'
+        + '<span aria-hidden="true">↪️</span></button>';
+    }).join("");
+  }
+  h += '</div>';
+  return h;
+}
+async function forwardMessage(convId, personId){
+  if (state.msgFwdBusy || !state.msgFwdId) return;
+  var m = state.messages.find(function(x){ return String(x.id) === state.msgFwdId; });
+  if (!m || isMsgMarker(m.body)) return;
+  state.msgDraft = val("msg-input") || state.msgDraft;
+  state.msgFwdBusy = true; state.chatsError = ""; render();
+  var fail = function(msg){
+    state.msgFwdBusy = false; state.chatsError = msg; render();
+  };
+  var target = convId
+    ? state.conversations.find(function(c){ return c.id === convId; })
+    : null;
+  var person = personId
+    ? state.msgFwdPeople.find(function(p){ return String(p.id) === String(personId); })
+    : null;
+  if (!target && person){
+    var newId = await startConversationWith(person.id);
+    var list = await loadConversations();
+    target = list.find(function(c){ return c.id === newId; })
+      || { id: newId, other: person, local_only: String(newId).indexOf("local-conv-") === 0, local_messages: [] };
+  }
+  if (!target || !target.other){
+    fail("That chat could not be opened — nothing was forwarded. Try again.");
+    return;
+  }
+  var core = forwardCoreBody(m);
+  var pic = msgImage(core), voice = pic ? null : msgVoice(core);
+  /* Media that only lives on this device gets uploaded before it
+     can go to a real chat; media going into a device-only chat
+     is pulled inline so it still shows there. */
+  if ((pic || voice) && !target.local_only && (pic ? pic.url : voice.url)){
+    var up = await sb.from("posts").insert(pic
+      ? { author_id: state.me.id, body: "📷\n[[LINKUP_CHATIMG]]", image_url: pic.url }
+      : { author_id: state.me.id, body: "🎙️\n[[LINKUP_CHATVOICE]]", image_url: voice.url })
+      .select().single();
+    if (up.error || !up.data){
+      fail("That " + (pic ? "picture" : "voice note") + " did not upload"
+        + (up.error && up.error.message ? " (" + up.error.message + ")" : "")
+        + " — nothing was forwarded, check your connection and tap again.");
+      return;
+    }
+    core = pic
+      ? "[[LINKUP_MSG_IMG:" + up.data.id + "|" + encodeURIComponent(pic.caption) + "]]"
+      : "[[LINKUP_MSG_VOICE:" + up.data.id + "|" + voice.dur + "|" + encodeURIComponent(voice.caption) + "]]";
+    if (pic) state.msgImages[up.data.id] = pic.url; else state.msgVoices[up.data.id] = voice.url;
+  } else if ((pic || voice) && target.local_only && (pic ? pic.postId : voice.postId)){
+    var postId = pic ? pic.postId : voice.postId;
+    var mediaUrl = pic ? state.msgImages[postId] : state.msgVoices[postId];
+    if (!mediaUrl){
+      var got = await sb.from("posts").select("id,image_url").eq("id", postId).maybeSingle();
+      mediaUrl = got.data ? (pic ? safeImgUrl(got.data.image_url) : safeAudioUrl(got.data.image_url)) : null;
+    }
+    if (!mediaUrl){
+      fail("That " + (pic ? "picture" : "voice note") + " could not be loaded to forward it — nothing was sent. Open the chat again and retry.");
+      return;
+    }
+    core = pic
+      ? "[[LINKUP_MSG_IMG:" + encodeURIComponent(pic.caption) + "|" + mediaUrl + "]]"
+      : "[[LINKUP_MSG_VOICE:" + voice.dur + "|" + encodeURIComponent(voice.caption) + "|" + mediaUrl + "]]";
+  }
+  var body = MSG_FWD_PREFIX + core;
+  if (!target.local_only && body.length > 4000){
+    fail("That message is too long to forward (4,000 characters max) — nothing was sent.");
+    return;
+  }
+  var who = target.other.display_name || ("@" + (target.other.username || ""));
+  if (target.local_only){
+    var localMsg = { id: "local-" + Date.now(), conversation_id: target.id,
+      sender_id: state.me.id, body: body, created_at: new Date().toISOString() };
+    target.local_messages = (target.local_messages || []).concat([localMsg]);
+    target.last_message = msgPreview(body); target.last_at = localMsg.created_at;
+    state.msgFwdBusy = false; state.msgFwdId = null;
+    state.msgNote = "Forwarded to " + who + " ↪️ — that chat is on this device only, so they will not see it until the server is reachable.";
+    render(); return;
+  }
+  var res = await sb.from("messages")
+    .insert({ conversation_id: target.id, sender_id: state.me.id, body: body }).select().single();
+  state.msgFwdBusy = false;
+  if (res.error || !res.data){
+    fail("That forward did not send"
+      + (res.error && res.error.message ? " (" + res.error.message + ")" : "")
+      + " — check your connection and tap the chat again.");
+    return;
+  }
+  target.last_message = msgPreview(body); target.last_at = res.data.created_at;
+  state.msgFwdId = null; state.chatsError = "";
+  state.msgNote = "Forwarded to " + who + " ↪️";
+  render();
 }
 
 /* ---------- Chat message reactions 💬❤️ ----------
@@ -4769,6 +4975,8 @@ function msgReactHtml(m){
   h += '<button class="msg-react-add'+(isPinnedMsg ? " pinned" : "")+'" data-action="msg-pin" data-id="'+m.id
     +'" aria-pressed="'+isPinnedMsg+'" aria-label="'+(isPinnedMsg ? "Unpin this message" : "Pin this message to the top of the chat")+'"'
     +(state.msgPinBusy ? " disabled" : "")+'>'+(isPinnedMsg ? "📌 Pinned" : "📌 Pin")+'</button>';
+  h += '<button class="msg-react-add" data-action="msg-forward" data-id="'+m.id
+    +'" aria-expanded="'+(state.msgFwdId === String(m.id))+'" aria-label="Forward this message to another chat">↪️ Forward</button>';
   if (m.sender_id === state.me.id){
     var armed = state.deleteMsgArmId === String(m.id);
     var deleting = state.deleteMsgBusyId === String(m.id);
@@ -5439,6 +5647,12 @@ app.addEventListener("click", function(e){
     var curPin = pinnedMsg();
     if (curPin) togglePinMsg(curPin.target);
   }
+  else if (action === "msg-forward") startForward(id);
+  else if (action === "msg-forward-cancel"){
+    if (!state.msgFwdBusy){ state.msgDraft = val("msg-input") || state.msgDraft; state.msgFwdId = null; render(); }
+  }
+  else if (action === "msg-forward-conv") forwardMessage(id, null);
+  else if (action === "msg-forward-person") forwardMessage(null, id);
   else if (action === "msg-edit") startEditMsg(id);
   else if (action === "msg-edit-cancel") cancelEditMsg();
   else if (action === "msg-edit-save") saveEditMsg(id);
