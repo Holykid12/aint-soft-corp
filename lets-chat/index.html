@@ -537,6 +537,18 @@ html[data-theme="light"] .cmt-react-btn{background:rgba(0,0,0,.04);border-color:
 html[data-theme="light"] .cmt-reply-btn{background:rgba(0,0,0,.04);border-color:rgba(0,0,0,.09)}
 html[data-theme="light"] .cmt-reply-btn:hover{color:#16161f}
 @media (max-width:380px){.comment-reply{margin-left:20px}}
+/* ---------- Close Friends ⭐ ---------- */
+.close-badge{display:inline-block;background:rgba(250,204,21,.14);border:1px solid rgba(250,204,21,.55);color:#fde68a;font-size:11.5px;font-weight:850;border-radius:999px;padding:3px 9px;margin:0 8px 10px 0}
+.post-actions .close-btn.is-close{background:linear-gradient(90deg,rgba(217,119,6,.95),rgba(234,179,8,.95));color:#fff;border-color:transparent}
+.close-star{flex:0 0 auto;width:42px;height:42px;padding:0;border-radius:999px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);font-size:17px;filter:grayscale(1);opacity:.65}
+.close-star.is-close{filter:none;opacity:1;background:rgba(250,204,21,.16);border-color:rgba(250,204,21,.6)}
+.person-actions .close-person-btn{padding:12px 22px;border-radius:999px;font-weight:800;background:rgba(255,255,255,.06);border:1px solid rgba(250,204,21,.45);color:#fde68a}
+.person-actions .close-person-btn.is-close{background:linear-gradient(90deg,rgba(217,119,6,.95),rgba(234,179,8,.95));color:#fff;border-color:transparent}
+.feed-tabs button{white-space:nowrap;font-size:13.5px;padding:10px 2px}
+.close-note{text-align:center;color:#fde68a;font-size:13.5px;font-weight:700;padding:0 18px 12px;line-height:1.5}
+html[data-theme="light"] .close-badge{color:#92400e;background:rgba(250,204,21,.18)}
+html[data-theme="light"] .close-note{color:#92400e}
+html[data-theme="light"] .person-actions .close-person-btn{color:#92400e;background:rgba(250,204,21,.12)}
 </style>
 </head>
 <body>
@@ -785,6 +797,7 @@ var state = {
   exploreError: "", exploreSearched: false, trendingTags: [],
   savedIds: [], savedPosts: [], savedLoading: false, savedError: "",
   feedMode: "foryou", followingIds: {}, followingLoaded: false,
+  closeIds: [], closeNote: "",
   theme: "midnight", themeNote: "",
   pollOpen: false, pollOptions: ["", ""], pollVoting: {}, reacting: {},
   stories: [], storiesLoading: false, storiesError: "", storySeen: {},
@@ -2619,7 +2632,7 @@ function logoutTest(){
   storeTestSession(null);
   state.session = null; state.me = null; state.activeConv = null;
   state.authError = ""; state.authNotice = ""; state.feedError = "";
-  state.savedIds = []; state.savedPosts = []; state.drafts = []; state.draftsOpen = false; state.draftsLoaded = false; state.draftNote = ""; state.composerText = "";
+  state.savedIds = []; state.savedPosts = []; state.closeIds = []; state.closeNote = ""; state.drafts = []; state.draftsOpen = false; state.draftsLoaded = false; state.draftNote = ""; state.composerText = "";
   render();
 }
 async function restoreTestSession(){
@@ -2661,6 +2674,7 @@ function postHtml(post, rank){
   var saved = isSaved(post.id);
   var s = '<article class="post'+(state.highlightPostId === post.id ? ' post-highlight' : '')+'" data-post-anchor="'+post.id+'">' + (rank ? '<span class="top-rank">🔥 #'+rank+' on Linkup</span>' : '')
     + (isPinnedPost(post.body) ? '<span class="pinned-badge">📌 Pinned to profile</span>' : '')
+    + (isCloseFriend(post.author_id) ? '<span class="close-badge">⭐ Close friend</span>' : '')
     + '<div class="post-head">'
     + (a.id ? '<button class="author-link" data-action="view-profile" data-id="'+a.id+'" aria-label="View @'+esc(a.username||"")+' profile">' : '<span class="author-link">')
     + avatarHtml(a)+'<span class="grow">'
@@ -2690,6 +2704,9 @@ function postHtml(post, rank){
     + '<button class="repost-btn" data-action="quote-repost" data-id="'+post.id+'" aria-label="Repost this post with your comment">🔁 Repost</button>'
     + '<button class="share-btn" data-action="share-post" data-id="'+post.id+'" aria-label="Share this post">🔗 Share</button>'
     + '<button class="save-btn'+(saved?" saved":"")+'" data-action="save-toggle" data-id="'+post.id+'" aria-label="'+(saved?"Remove from saved posts":"Save this post")+'">'+(saved?"🔖 Saved ✓":"🔖 Save")+'</button>'
+    + ((state.me && post.author_id && post.author_id !== state.me.id)
+        ? '<button class="close-btn'+(isCloseFriend(post.author_id)?" is-close":"")+'" data-action="close-toggle" data-id="'+post.author_id+'" data-username="'+esc(a.username||"")+'" aria-pressed="'+isCloseFriend(post.author_id)+'" aria-label="'+(isCloseFriend(post.author_id)?"Remove @"+esc(a.username||"")+" from your Close Friends":"Add @"+esc(a.username||"")+" to your Close Friends")+'">'+(isCloseFriend(post.author_id)?"⭐ Close ✓":"⭐ Close")+'</button>'
+        : '')
     + ((state.me && post.author_id === state.me.id && String(post.id).indexOf("local-") !== 0)
         ? '<button class="own-btn pin-btn'+(isPinnedPost(post.body) ? " pinned" : "")+'" data-action="pin-post" data-id="'+post.id+'" '
           + (state.pinBusyId === String(post.id) ? "disabled " : "")
@@ -2727,7 +2744,49 @@ function postHtml(post, rank){
 function feedModeKey(){ return "linkup_feed_mode:" + state.me.id; }
 function loadFeedMode(){
   var m = safeStorage.getItem(feedModeKey());
-  state.feedMode = (m === "following" || m === "top") ? m : "foryou";
+  state.feedMode = (m === "following" || m === "top" || m === "close") ? m : "foryou";
+}
+/* ---------- Close Friends ⭐ ----------
+   Star the people who matter most. Their posts get a ⭐ Close
+   friend badge everywhere, they jump near the top of People, and
+   Feed gains a Close ⭐ tab showing only their posts. The list
+   is private: kept per user on this device (no close-friends
+   table yet), never shown to the other person. */
+function closeKey(){ return "linkup_close_friends:" + state.me.id; }
+function loadCloseIds(){
+  try {
+    var v = JSON.parse(safeStorage.getItem(closeKey()) || "[]");
+    state.closeIds = Array.isArray(v)
+      ? v.filter(function(x, i){ return typeof x === "string" && x && x !== state.me.id && v.indexOf(x) === i; })
+      : [];
+  } catch(e){ state.closeIds = []; }
+}
+function persistCloseIds(){
+  try { safeStorage.setItem(closeKey(), JSON.stringify(state.closeIds)); return true; }
+  catch(e){ return false; }
+}
+function isCloseFriend(id){
+  return !!id && !!state.me && id !== state.me.id && state.closeIds.indexOf(String(id)) > -1;
+}
+function closeBtnHtml(p){
+  var on = isCloseFriend(p.id);
+  return '<button class="close-star'+(on?" is-close":"")+'" data-action="close-toggle" data-id="'+p.id+'" data-username="'+esc(p.username||"")+'" aria-pressed="'+on+'" aria-label="'+(on?"Remove @"+esc(p.username||"")+" from your Close Friends":"Add @"+esc(p.username||"")+" to your Close Friends")+'" title="'+(on?"Close friend ⭐":"Add to Close Friends")+'">⭐</button>';
+}
+function toggleCloseFriend(id, username){
+  id = String(id || "");
+  if (!id || !state.me || id === state.me.id) return;
+  state.composerText = val("composer") || state.composerText;
+  var who = username ? "@" + username : "them";
+  if (isCloseFriend(id)){
+    state.closeIds = state.closeIds.filter(function(x){ return x !== id; });
+    state.closeNote = "⭐ " + who + " removed from your Close Friends.";
+  } else {
+    state.closeIds = [id].concat(state.closeIds);
+    state.closeNote = "⭐ " + who + " added to your Close Friends — find their posts any time in Feed → Close ⭐. Only you see this list, on this device.";
+  }
+  if (!persistCloseIds())
+    state.closeNote = "This device could not save your Close Friends list (storage full?) — the change will not stick after you close Linkup.";
+  render();
 }
 async function loadFollowingIds(){
   var res = await sb.from("follows").select("following_id").eq("follower_id", state.me.id);
@@ -2738,6 +2797,8 @@ async function loadFollowingIds(){
   if (state.tab === "feed" && state.feedMode === "following" && !state.composerText && !state.storyOpen && !state.storyViewer && !state.editPostId) render();
 }
 function visiblePosts(){
+  if (state.feedMode === "close")
+    return state.posts.filter(function(x){ return isCloseFriend(x.author_id); });
   if (state.feedMode === "following")
     return state.posts.filter(function(x){ return x.author_id === state.me.id || state.followingIds[x.author_id]; });
   if (state.feedMode === "top")
@@ -2751,7 +2812,8 @@ function visiblePosts(){
 }
 function feedTabsHtml(){
   var followingCount = state.posts.filter(function(x){ return x.author_id === state.me.id || state.followingIds[x.author_id]; }).length;
-  var tabs = [["foryou","For You",state.posts.length],["following","Following",followingCount],["top","Top 🔥",null]];
+  var closeCount = state.posts.filter(function(x){ return isCloseFriend(x.author_id); }).length;
+  var tabs = [["foryou","For You",state.posts.length],["following","Following",followingCount],["close","Close ⭐",closeCount],["top","Top 🔥",null]];
   return '<div class="feed-tabs" role="tablist" aria-label="Feed view">' + tabs.map(function(t){
     return '<button role="tab" aria-selected="'+(state.feedMode===t[0])+'" class="'+(state.feedMode===t[0]?"active":"")+'" data-action="feed-mode" data-mode="'+t[0]+'">'+t[1]
       + (t[2] === null ? '' : '<span class="tab-count">'+t[2]+'</span>') + '</button>';
@@ -2946,10 +3008,15 @@ function feedHtml(){
     + '<button class="post-btn" id="post-btn" data-action="create-post" '+(state.composerBusy ? "disabled" : "")+'>'+(state.composerBusy ? "Posting…" : "Post")+'</button></div>'
     + '<input type="file" id="post-image-input" accept="image/*" class="file-input"></div>';
   h += feedTabsHtml();
+  if (state.closeNote) h += '<p class="close-note">'+esc(state.closeNote)+'</p>';
   if (state.themeNote) h += '<p class="note" style="text-align:center">'+esc(state.themeNote)+' ✓ — more themes in Profile 👤</p>';
   if (state.feedError) h += '<p class="note">' + esc(state.feedError) + '</p>';
   var shown = visiblePosts();
   if (state.feedLoading) h += '<p class="empty loading-state">Loading feed…</p>';
+  else if (!shown.length && state.feedMode === "close" && !state.closeIds.length)
+    h += '<p class="empty">No Close Friends yet ⭐<br>Tap <b>⭐ Close</b> on a post, the ⭐ next to someone in People 👥, or <b>⭐ Add to Close Friends</b> on their profile — then only their posts land here. Your list is private, on this device.</p>';
+  else if (!shown.length && state.feedMode === "close")
+    h += '<p class="empty">Your Close Friends have not posted yet ⭐<br>When they post, it will land here first. ('+state.closeIds.length+(state.closeIds.length===1?' close friend':' close friends')+' on your list)</p>';
   else if (!shown.length && state.feedMode === "following")
     h += '<p class="empty">Nothing here yet.<br>Follow people in People 👥 (start with @bherry) and their posts will land here.</p>';
   else if (!shown.length)
@@ -3193,7 +3260,8 @@ function exploreHtml(){
         + '<span class="grow"><span class="chat-name">'+displayName(p)+badge(p)+'</span>'
         + '<span class="chat-last" style="display:block">@'+esc(p.username)+(p.bio ? ' · '+esc(p.bio) : '')+'</span></span></button>'
         + (isMe ? '<span class="post-meta">You</span>'
-          : '<button class="msg-small" data-action="message-person" data-id="'+p.id+'">Message</button>'
+          : closeBtnHtml(p)
+            + '<button class="msg-small" data-action="message-person" data-id="'+p.id+'">Message</button>'
             + '<button class="follow-btn'+(following?" following":"")+'" data-action="follow-person" data-id="'+p.id+'">'
             + (following ? "Following" : "Follow") + '</button>')
         + '</div>';
@@ -3679,6 +3747,7 @@ function personHtml(){
     + profileNoteHtml(state.viewNote, false)
     + (joinedLabel(p) ? '<p class="joined">📅 '+esc(joinedLabel(p))+'</p>' : '')
     + (state.viewFollowsMe && !isMe ? '<span class="follows-you">Follows you</span>' : '')
+    + (isCloseFriend(p.id) ? '<span class="close-badge" style="margin:8px 0 0">⭐ Your close friend</span>' : '')
     + '<div class="stats"><div><b>'+state.viewCounts.posts+'</b><span>Posts</span></div>'
     + '<div><b>'+state.viewCounts.followers+'</b><span>Followers</span></div>'
     + '<div><b>'+state.viewCounts.following+'</b><span>Following</span></div></div></div>';
@@ -3687,8 +3756,11 @@ function personHtml(){
       + '<button class="follow-btn'+(state.viewFollowing ? " following" : "")+'" data-action="follow-person" data-id="'+p.id+'">'
       + (state.viewFollowing ? "Following ✓" : "Follow")+'</button>'
       + '<button class="msg-small" data-action="message-person" data-id="'+p.id+'">💬 Message</button>'
+      + '<button class="close-person-btn'+(isCloseFriend(p.id)?" is-close":"")+'" data-action="close-toggle" data-id="'+p.id+'" data-username="'+esc(p.username||"")+'" aria-pressed="'+isCloseFriend(p.id)+'">'
+      + (isCloseFriend(p.id) ? "⭐ Close friend ✓" : "⭐ Add to Close Friends")+'</button>'
       + (state.viewNote && noteIsLive(state.viewNote) ? '<button class="msg-small" data-action="note-reply" data-id="'+p.id+'">💭 Reply to note</button>' : '')
       + '</div>';
+  if (state.closeNote) h += '<p class="close-note" style="padding-top:10px">'+esc(state.closeNote)+'</p>';
   if (state.viewError) h += '<p class="note" style="text-align:center">'+esc(state.viewError)+'</p>';
   if (state.postNote) h += '<p class="note" style="text-align:center">'+esc(state.postNote)+'</p>';
   h += '<div class="explore-title">Posts</div>';
@@ -3786,16 +3858,21 @@ function closeProfile(){
 function peopleHtml(){
   var h = '<div class="topbar"><h1>People</h1></div>'
     + '<input class="search" id="people-search" placeholder="Search by name or @username…" value="'+esc(state.peopleSearch)+'">';
+  if (state.closeNote) h += '<p class="close-note">'+esc(state.closeNote)+'</p>';
+  else h += '<p class="note">Tap ⭐ next to someone to make them a Close Friend — their posts get their own Feed tab. Private, on this device.</p>';
   if (state.peopleError) h += '<p class="note">' + esc(state.peopleError) + '</p>';
   if (state.peopleLoading) h += '<p class="empty loading-state">Loading people…</p>';
   else if (!state.people.length) h += '<p class="empty">Nobody here yet.<br>Invite friends to create an account, then they will show up here.</p>';
-  h += state.people.map(function(p){
+  h += state.people.slice().sort(function(a,b){
+    return (Number(isBerry(b)) - Number(isBerry(a))) || (Number(isCloseFriend(b.id)) - Number(isCloseFriend(a.id)));
+  }).map(function(p){
     var following = !!state.peopleFollowing[p.id];
     return '<div class="person-row"><button class="author-link" data-action="view-profile" data-id="'+p.id+'" aria-label="View @'+esc(p.username)+' profile">'+avatarHtml(p)
       + '<span class="grow"><span class="chat-name">'+displayName(p)+badge(p) + '</span>'
       + '<span class="chat-last" style="display:block">@'+esc(p.username)+(p.bio ? ' · '+esc(p.bio) : '')+'</span>'
       + (noteFor(p.id) ? '<span class="people-note">💭 '+esc(parseNote(noteFor(p.id).body).text)+'</span>' : '')
       + '</span></button>'
+      + closeBtnHtml(p)
       + '<button class="msg-small" data-action="message-person" data-id="'+p.id+'">Message</button>'
       + '<button class="follow-btn'+(following?" following":"")+'" data-action="follow-person" data-id="'+p.id+'">'
       + (following ? "Following" : "Follow") + '</button></div>';
@@ -5071,6 +5148,7 @@ function profileHtml(){
       + '<button class="menu-row" data-action="note-open"><span>💭 My note</span><span class="post-meta">'+(myNote() ? esc(parseNote(myNote().body).text) + ' ›' : 'Share a thought ›')+'</span></button>'
       + '<label class="menu-row" for="cover-input" style="cursor:pointer"><span>🖼️ Cover photo</span><span class="post-meta">'+(cover ? "Change ›" : "Add ›")+'</span></label>'
       + '<button class="menu-row" data-action="open-saved"><span>🔖 Saved Posts</span><span class="post-meta">'+state.savedIds.length+' ›</span></button>'
+      + '<button class="menu-row" data-action="open-close-feed"><span>⭐ Close Friends</span><span class="post-meta">'+state.closeIds.length+(state.closeIds.length===1?' person':' people')+' · Feed tab ›</span></button>'
       + '<div class="menu-row"><span>⚙️ Settings</span><span class="post-meta">Phase 2</span></div>'
       + '<div class="menu-row"><span>🛡️ Privacy &amp; Security</span><span class="post-meta">Phase 2</span></div>'
       + '<button class="menu-row" data-action="logout"><span style="color:#ff7a90">Log out</span><span>›</span></button>';
@@ -5120,7 +5198,7 @@ async function saveProfile(){
 /* ---------- App flow ---------- */
 function enterApp(){
   state.tab = "feed"; /* Feed first, like Instagram */
-  loadSavedIds(); loadFeedMode(); loadTheme(); loadStorySeen(); loadDrafts(); readSharedPostParam(); render();
+  loadSavedIds(); loadCloseIds(); loadFeedMode(); loadTheme(); loadStorySeen(); loadDrafts(); readSharedPostParam(); render();
   loadBerrySuggestion(); loadFeed().then(maybeOpenSharedPost); loadStories(); loadNotes(); loadNotifications(); loadFollowingIds(); loadChatUnread(); loadMyCover();
   if (feedChannel) sb.removeChannel(feedChannel);
   feedChannel = sb.channel("feed-live")
@@ -5163,6 +5241,11 @@ app.addEventListener("click", function(e){
   else if (action === "open-alerts") openAlerts();
   else if (action === "open-saved") openSaved();
   else if (action === "save-toggle") toggleSave(id);
+  else if (action === "close-toggle") toggleCloseFriend(id, btn.getAttribute("data-username") || "");
+  else if (action === "open-close-feed"){
+    state.feedMode = "close"; safeStorage.setItem(feedModeKey(), "close");
+    switchTab("feed");
+  }
   else if (action === "open-explore") openExplore();
   else if (action === "tag-search") openExplore(btn.getAttribute("data-q") || "");
   else if (action === "explore-open-post"){
