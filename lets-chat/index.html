@@ -414,6 +414,14 @@ html[data-theme="light"] .follows-you{background:rgba(0,0,0,.05);border-color:rg
 .msg-react-picker button.mine{background:linear-gradient(90deg,rgba(232,54,79,.85),rgba(123,47,247,.85));box-shadow:var(--glow)}
 html[data-theme="light"] .msg-react-pill,html[data-theme="light"] .msg-react-add{background:rgba(0,0,0,.05);border-color:rgba(0,0,0,.1)}
 html[data-theme="light"] .msg-react-picker{border-color:rgba(0,0,0,.1)}
+/* ---------- Pin a message 📌 ---------- */
+.msg-pin-banner{display:flex;align-items:center;gap:10px;margin:0 14px;padding:10px 12px;border-radius:16px;background:linear-gradient(120deg,rgba(232,54,79,.18),rgba(123,47,247,.18)),var(--panel);border:1px solid rgba(232,54,79,.45);box-shadow:var(--shadow)}
+.msg-pin-main{flex:1;min-width:0;text-align:left;min-height:0;padding:0}
+.msg-pin-main b{display:block;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#ff8fa3}
+.msg-pin-main span{display:block;font-size:14px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+.msg-pin-unpin{padding:6px 11px;min-height:32px;border-radius:999px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.16);font-size:12.5px;font-weight:750;color:var(--muted);flex-shrink:0}
+.msg-react-add.pinned{background:linear-gradient(90deg,rgba(232,54,79,.85),rgba(123,47,247,.85));border-color:transparent;color:#fff}
+html[data-theme="light"] .msg-pin-unpin{background:rgba(0,0,0,.05);border-color:rgba(0,0,0,.1)}
 /* ---------- Reply to a message ↩️ ---------- */
 .msg-quote{display:block;width:100%;text-align:left;background:rgba(0,0,0,.28);border-left:4px solid rgba(255,255,255,.85);border-radius:10px;padding:7px 10px;margin-bottom:8px;color:#fff;min-height:0}
 .msg-quote .q-name{display:block;font-size:12px;font-weight:850;letter-spacing:.02em}
@@ -751,7 +759,7 @@ var state = {
   berry: null, berryFollowing: false, berryFollowedFromCard: false, berryDismissed: false, berryBusy: false,
   people: [], peopleFollowing: {}, peopleLoading: true, peopleError: "", peopleSearch: "",
   conversations: [], localConvs: [], chatsLoading: true, chatsError: "", chatSearch: "", chatPeople: [], chatUnread: 0,
-  activeConv: null, messages: [], msgDraft: "", msgReactPicker: null, msgReacting: {}, msgReplyTo: null,
+  activeConv: null, messages: [], msgDraft: "", msgReactPicker: null, msgReacting: {}, msgReplyTo: null, msgPinBusy: false,
   msgImage: null, msgImageBusy: false, msgSending: false, msgImageView: null,
   msgImages: {}, msgImagesLoading: {}, msgImagePostId: null,
   msgVoice: null, msgVoiceDur: 0, msgVoicePostId: null, voiceRecording: false, voiceRecSecs: 0,
@@ -3917,13 +3925,13 @@ function conversationHtml(){
         + '</span></button>'
       : avatarHtml(c.other)+'<div><div class="chat-name">'+displayName(c.other)+badge(c.other)+'</div>'
         + '<div class="post-meta">@'+esc((c.other && c.other.username) || "")+'</div></div>')
-    + '</div>'
+    + '</div>' + pinnedMsgHtml()
     + '<div class="messages" id="messages">';
   var visible = state.messages.filter(function(m){ return !isMsgMarker(m.body); });
   var seenIdx = seenUpToIndex(visible), lastOwnIdx = -1;
   visible.forEach(function(m, i){ if (m.sender_id === state.me.id) lastOwnIdx = i; });
   if (!visible.length) h += '<p class="empty">No messages yet. Say hello 👋<br>Tap 📷 to send a picture, or 🎙️ for a voice note.</p>';
-  else h += '<p class="note" style="text-align:center;padding:0 10px 4px">📷 picture · 🎙️ voice note · 😊 React or ↩️ Reply under any message · ✓ sent, blue ✓✓ seen · your own messages can be ✏️ edited or 🗑️ deleted</p>';
+  else h += '<p class="note" style="text-align:center;padding:0 10px 4px">📷 picture · 🎙️ voice note · 😊 React, ↩️ Reply or 📌 Pin under any message · ✓ sent, blue ✓✓ seen · your own messages can be ✏️ edited or 🗑️ deleted</p>';
   h += visible.map(function(m, idx){
     var mine = m.sender_id === state.me.id;
     var reply = msgReply(m.body);
@@ -4153,7 +4161,7 @@ function rebuildEditedMsgBody(m, text){
   else {
     core = text;
     if (msgReply(core)) core = "\u200b" + core;
-    else if (msgReaction(core) || msgSeen(core) || msgImage(core) || msgVoice(core) || isEditedMsg(core)) core += "\u200b";
+    else if (msgReaction(core) || msgSeen(core) || msgPin(core) || msgImage(core) || msgVoice(core) || isEditedMsg(core)) core += "\u200b";
   }
   return prefix + core + MSG_EDITED_SUFFIX;
 }
@@ -4587,7 +4595,7 @@ async function sendMessage(){
     body = "[[LINKUP_MSG_IMG:" + state.msgImagePostId + "|" + encodeURIComponent(caption) + "]]";
   } else if (msgReply(body)){
     body = "\u200b" + body; /* typed reply marker stays a normal message */
-  } else if (msgReaction(body) || msgSeen(body) || msgImage(body) || msgVoice(body) || isEditedMsg(body)){
+  } else if (msgReaction(body) || msgSeen(body) || msgPin(body) || msgImage(body) || msgVoice(body) || isEditedMsg(body)){
     body += "\u200b"; /* typed marker stays a normal message */
   }
   if (state.msgReplyTo) body = msgReplyPrefix(state.msgReplyTo) + body;
@@ -4666,6 +4674,11 @@ function msgReactHtml(m){
     +'" aria-label="Reply to this message">↩️ Reply</button>';
   h += '<button class="msg-react-add" data-action="msg-react-picker" data-id="'+m.id
     +'" aria-expanded="'+(state.msgReactPicker === String(m.id))+'" aria-label="React to this message">😊 React</button>';
+  var pinNow = pinnedMsg();
+  var isPinnedMsg = !!(pinNow && String(pinNow.target) === String(m.id));
+  h += '<button class="msg-react-add'+(isPinnedMsg ? " pinned" : "")+'" data-action="msg-pin" data-id="'+m.id
+    +'" aria-pressed="'+isPinnedMsg+'" aria-label="'+(isPinnedMsg ? "Unpin this message" : "Pin this message to the top of the chat")+'"'
+    +(state.msgPinBusy ? " disabled" : "")+'>'+(isPinnedMsg ? "📌 Pinned" : "📌 Pin")+'</button>';
   if (m.sender_id === state.me.id){
     var armed = state.deleteMsgArmId === String(m.id);
     var deleting = state.deleteMsgBusyId === String(m.id);
@@ -4738,6 +4751,93 @@ async function toggleMsgReaction(id, rid){
   render();
 }
 
+/* ---------- Pin a message 📌💬 ----------
+   One pinned message per chat, shown in a banner at the top —
+   tap it to jump to the message. Either person can pin, replace
+   or unpin. No schema change: pinning stores one hidden-marker
+   message row [[LINKUP_MSG_PIN:<messageId>]] (unpinning stores
+   [[LINKUP_MSG_PIN:none]]), same pattern as reactions/seen, and
+   the newest pin marker in the chat wins. Marker rows never show
+   as bubbles, never become the chat-list preview, never count as
+   unread and never notify; typing one yourself sends it as a
+   normal message. Device-local chats pin on the device. If a
+   save fails the app says so plainly and reloads the real state. */
+function msgPin(body){
+  var m = String(body || "").match(/^\[\[LINKUP_MSG_PIN:(none|[A-Za-z0-9-]{1,80})\]\]$/);
+  return m ? { target: m[1] } : null;
+}
+function pinnedMsg(){
+  var latest = null;
+  state.messages.forEach(function(m){
+    var pin = msgPin(m.body);
+    if (pin && (!latest || new Date(m.created_at) >= new Date(latest.at)))
+      latest = { target: pin.target, by: m.sender_id, at: m.created_at };
+  });
+  if (!latest || latest.target === "none") return null;
+  latest.msg = state.messages.find(function(m){
+    return String(m.id) === String(latest.target) && !isMsgMarker(m.body);
+  }) || null;
+  return latest;
+}
+function pinnedMsgHtml(){
+  var pin = pinnedMsg();
+  if (!pin) return "";
+  var who = pin.by === state.me.id ? "You pinned this" : "Pinned message";
+  var text = pin.msg
+    ? msgPreview(msgReply(pin.msg.body) ? msgReply(pin.msg.body).rest : pin.msg.body)
+    : "That pinned message is not in this chat view any more.";
+  if (text.length > 140) text = text.slice(0, 140) + "…";
+  return '<div class="msg-pin-banner">'
+    + '<button class="msg-pin-main" data-action="msg-pin-jump" data-id="'+esc(pin.target)
+    +'" aria-label="Jump to the pinned message"><b>📌 '+who+'</b><span>'+esc(text)+'</span></button>'
+    + '<button class="msg-pin-unpin" data-action="msg-pin-unpin" aria-label="Unpin this message"'
+    +(state.msgPinBusy ? " disabled" : "")+'>'+(state.msgPinBusy ? "…" : "✕ Unpin")+'</button></div>';
+}
+async function togglePinMsg(id){
+  if (!state.activeConv || state.msgPinBusy) return;
+  var cur = pinnedMsg();
+  var unpinning = !!(cur && String(cur.target) === String(id));
+  if (!unpinning){
+    var target = state.messages.find(function(m){ return String(m.id) === String(id); });
+    if (!target || isMsgMarker(target.body)) return;
+  }
+  var body = "[[LINKUP_MSG_PIN:" + (unpinning ? "none" : id) + "]]";
+  state.msgPinBusy = true; state.msgReactPicker = null;
+  state.messages = state.messages.filter(function(m){
+    return !(msgPin(m.body) && m.sender_id === state.me.id);
+  });
+  state.messages.push({ id: "local-pin-" + Date.now(), conversation_id: state.activeConv.id,
+    sender_id: state.me.id, body: body, created_at: new Date().toISOString() });
+  if (state.activeConv.local_only){
+    state.activeConv.local_messages = state.messages;
+    state.msgPinBusy = false; state.chatsError = "";
+    state.msgNote = unpinning ? "📌 Message unpinned." : "📌 Message pinned to the top of this chat.";
+    render(); return;
+  }
+  render();
+  var old = await sb.from("messages").select("id,body")
+    .eq("conversation_id", state.activeConv.id).eq("sender_id", state.me.id);
+  var mine = (old.data || []).filter(function(x){ return !!msgPin(x.body); });
+  var failed = !!old.error;
+  for (var i = 0; i < mine.length; i++){
+    var del = await sb.from("messages").delete().eq("id", mine[i].id);
+    if (del.error) failed = true;
+  }
+  var ins = await sb.from("messages").insert({ conversation_id: state.activeConv.id,
+    sender_id: state.me.id, body: body });
+  if (ins.error) failed = true;
+  state.msgPinBusy = false;
+  await refreshMessages();
+  if (failed){
+    state.chatsError = "That pin could not be saved — check your connection and try again.";
+    state.msgNote = "";
+  } else {
+    state.chatsError = "";
+    state.msgNote = unpinning ? "📌 Message unpinned." : "📌 Message pinned to the top of this chat.";
+  }
+  render();
+}
+
 /* ---------- Read receipts + unread badges ✓✓💬 ----------
    Your messages show ✓ (sent) until the other person opens the
    chat, then blue ✓✓, with a "✓✓ Seen" line under your last
@@ -4754,7 +4854,7 @@ function msgSeen(body){
   var m = String(body || "").match(/^\[\[LINKUP_MSG_SEEN:([A-Za-z0-9-]{1,80})\]\]$/);
   return m ? { upTo: m[1] } : null;
 }
-function isMsgMarker(body){ return !!msgReaction(body) || !!msgSeen(body); }
+function isMsgMarker(body){ return !!msgReaction(body) || !!msgSeen(body) || !!msgPin(body); }
 /* rows: one conversation, newest first. Unread = their visible
    messages newer than my latest seen marker (all of them if I
    have never opened the chat). */
@@ -5153,6 +5253,16 @@ app.addEventListener("click", function(e){
     var rf = document.getElementById("msg-input"); if (rf) rf.focus();
   }
   else if (action === "msg-reply-jump") jumpToMessage(id);
+  else if (action === "msg-pin"){
+    state.msgDraft = val("msg-input") || state.msgDraft;
+    togglePinMsg(id);
+  }
+  else if (action === "msg-pin-jump") jumpToMessage(id);
+  else if (action === "msg-pin-unpin"){
+    state.msgDraft = val("msg-input") || state.msgDraft;
+    var curPin = pinnedMsg();
+    if (curPin) togglePinMsg(curPin.target);
+  }
   else if (action === "msg-edit") startEditMsg(id);
   else if (action === "msg-edit-cancel") cancelEditMsg();
   else if (action === "msg-edit-save") saveEditMsg(id);
