@@ -123,6 +123,8 @@ html[data-theme="light"] .post-mood{color:#6d28d9;background:rgba(155,48,255,.1)
 .chat-time{color:var(--muted);font-size:12px;flex-shrink:0}
 .chat-last.unread{color:var(--text);font-weight:800}
 .chat-unread{min-width:22px;height:22px;padding:0 7px;border-radius:999px;background:linear-gradient(90deg,#e8364f,#7b2ff7);color:#fff;font-size:12px;font-weight:850;display:grid;place-items:center;flex-shrink:0;box-shadow:0 4px 14px rgba(232,54,79,.4)}
+.chat-streak{padding:4px 9px;border-radius:999px;background:linear-gradient(90deg,rgba(255,122,24,.22),rgba(232,54,79,.22));border:1px solid rgba(255,122,24,.55);color:#ffb37a;font-size:12.5px;font-weight:850;flex-shrink:0}
+html[data-theme="light"] .chat-streak{color:#c2410c}
 .nav-unread{position:absolute;top:2px;right:6px;min-width:19px;height:19px;padding:0 5px;border-radius:999px;background:#e8364f;color:#fff;font-size:11px;font-weight:850;display:grid;place-items:center;box-shadow:0 0 0 2px rgba(8,8,13,.9)}
 .bubble .t{opacity:1;color:rgba(255,255,255,.78)}
 .bubble .t .tick-seen{color:#7dd3fc;font-weight:900}
@@ -422,6 +424,15 @@ html[data-theme="light"] .msg-react-picker{border-color:rgba(0,0,0,.1)}
 .msg-pin-unpin{padding:6px 11px;min-height:32px;border-radius:999px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.16);font-size:12.5px;font-weight:750;color:var(--muted);flex-shrink:0}
 .msg-react-add.pinned{background:linear-gradient(90deg,rgba(232,54,79,.85),rgba(123,47,247,.85));border-color:transparent;color:#fff}
 html[data-theme="light"] .msg-pin-unpin{background:rgba(0,0,0,.05);border-color:rgba(0,0,0,.1)}
+/* ---------- Chat streaks 🔥 ---------- */
+.streak-banner{display:flex;align-items:center;gap:11px;margin:10px 14px 8px;padding:10px 13px;border-radius:16px;background:linear-gradient(120deg,rgba(255,122,24,.16),rgba(232,54,79,.14)),var(--panel);border:1px solid rgba(255,122,24,.5);box-shadow:var(--shadow)}
+.streak-banner .grow{flex:1;min-width:0}
+.streak-banner b{display:block;font-size:14.5px;font-weight:850}
+.streak-banner .grow span{display:block;font-size:13px;color:var(--muted);line-height:1.4;margin-top:1px}
+.streak-flame{font-size:24px;flex-shrink:0;animation:streakPulse 1.6s ease-in-out infinite}
+.streak-days{font-size:22px;font-weight:900;color:#ffb37a;flex-shrink:0}
+html[data-theme="light"] .streak-days{color:#c2410c}
+@keyframes streakPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.14)}}
 /* ---------- Reply to a message ↩️ ---------- */
 .msg-quote{display:block;width:100%;text-align:left;background:rgba(0,0,0,.28);border-left:4px solid rgba(255,255,255,.85);border-radius:10px;padding:7px 10px;margin-bottom:8px;color:#fff;min-height:0}
 .msg-quote .q-name{display:block;font-size:12px;font-weight:850;letter-spacing:.02em}
@@ -3881,7 +3892,8 @@ async function loadConversations(){
       other: otherRow ? otherRow.profile : null,
       last_message: last ? msgPreview(last.body) : null,
       last_at: last ? last.created_at : c.created_at,
-      unread: unreadInConv(convMsgs)
+      unread: unreadInConv(convMsgs),
+      streak: chatStreak(convMsgs, state.me.id).days
     });
   });
   list = state.localConvs.concat(list);
@@ -3907,6 +3919,7 @@ function chatsHtml(){
     return '<button class="chat-row" data-action="open-conv" data-id="'+c.id+'">'+avatarHtml(c.other)
       + '<div class="grow"><div class="chat-name">'+displayName(c.other)+badge(c.other)+'</div>'
       + '<div class="chat-last'+(un ? " unread" : "")+'">'+esc(c.last_message || "Say hello 👋")+'</div></div>'
+      + (c.streak >= 2 ? '<span class="chat-streak" aria-label="'+c.streak+' day streak">🔥 '+c.streak+'</span>' : '')
       + (un ? '<span class="chat-unread" aria-label="'+un+' unread messages">'+(un > 9 ? "9+" : un)+'</span>' : '')
       + '<span class="chat-time">'+(c.last_at ? timeAgo(c.last_at) : "")+'</span></button>';
   }).join("");
@@ -3925,7 +3938,7 @@ function conversationHtml(){
         + '</span></button>'
       : avatarHtml(c.other)+'<div><div class="chat-name">'+displayName(c.other)+badge(c.other)+'</div>'
         + '<div class="post-meta">@'+esc((c.other && c.other.username) || "")+'</div></div>')
-    + '</div>' + pinnedMsgHtml()
+    + '</div>' + streakHtml() + pinnedMsgHtml()
     + '<div class="messages" id="messages">';
   var visible = state.messages.filter(function(m){ return !isMsgMarker(m.body); });
   var seenIdx = seenUpToIndex(visible), lastOwnIdx = -1;
@@ -4836,6 +4849,86 @@ async function togglePinMsg(id){
     state.msgNote = unpinning ? "📌 Message unpinned." : "📌 Message pinned to the top of this chat.";
   }
   render();
+}
+
+/* ---------- Chat streaks 🔥 ----------
+   Message each other on back-to-back days and the flame grows:
+   a day counts only when BOTH people sent a real message that
+   calendar day (device-local dates; marker rows like reactions,
+   seen receipts and pins never count). The streak is alive while
+   today or yesterday counted; if yesterday counted but today has
+   not yet, the banner says who still needs to message. Computed
+   from the messages already loaded (newest 200 in the chat, the
+   chat list's latest-200 window), so a streak older than that
+   window can undercount — nothing is stored, no schema change.
+   Device-local chats get no streak: nobody on the other end. */
+function streakDayKey(d){ return d.getFullYear() + "-" + d.getMonth() + "-" + d.getDate(); }
+function chatStreak(rows, myId, now){
+  var mine = {}, theirs = {}, any = false;
+  (rows || []).forEach(function(m){
+    if (!m || isMsgMarker(m.body)) return;
+    var d = new Date(m.created_at);
+    if (isNaN(d.getTime())) return;
+    any = true;
+    if (m.sender_id === myId) mine[streakDayKey(d)] = true;
+    else theirs[streakDayKey(d)] = true;
+  });
+  var today = new Date(now || Date.now());
+  today.setHours(0, 0, 0, 0);
+  function both(offset){
+    var d = new Date(today);
+    d.setDate(d.getDate() - offset);
+    var k = streakDayKey(d);
+    return !!(mine[k] && theirs[k]);
+  }
+  var start = both(0) ? 0 : (both(1) ? 1 : -1), days = 0;
+  if (start > -1){ var o = start; while (both(o)){ days++; o++; } }
+  var tk = streakDayKey(today);
+  return { days: days, todayDone: both(0), iSentToday: !!mine[tk],
+    theySentToday: !!theirs[tk], any: any };
+}
+function streakMilestone(days){
+  if (days >= 100) return " 🏆 100-day club!";
+  if (days >= 30) return " 🏆 One month strong!";
+  if (days >= 14) return " 🏆 Two weeks!";
+  if (days >= 7) return " 🏆 A full week!";
+  if (days >= 3) return " Nice — keep it burning.";
+  return "";
+}
+function streakHtml(){
+  var c = state.activeConv;
+  if (!c || c.local_only || !state.me) return "";
+  var s = chatStreak(state.messages, state.me.id);
+  var name = (c.other && c.other.username) ? "@" + c.other.username : "them";
+  var title, sub;
+  if (s.days >= 2 && s.todayDone){
+    title = s.days + "-day streak with " + name;
+    sub = "You both messaged today ✓" + streakMilestone(s.days);
+  } else if (s.days >= 2){
+    title = s.days + "-day streak — at risk ⏳";
+    sub = s.iSentToday
+      ? "You messaged today — " + name + " still needs to message today to keep it alive."
+      : s.theySentToday
+        ? name + " messaged today — reply today to keep the streak alive."
+        : "Message each other today to keep it alive.";
+  } else if (s.days === 1){
+    title = "Day 1 with " + name;
+    sub = "You both messaged today ✓ Do it again tomorrow and the streak starts.";
+  } else if (s.iSentToday && !s.theySentToday){
+    title = "Streak starter";
+    sub = "You messaged today — when " + name + " replies today, day 1 is locked in.";
+  } else if (s.theySentToday && !s.iSentToday){
+    title = "Streak starter";
+    sub = name + " messaged today — reply today and day 1 is locked in.";
+  } else {
+    title = "Start a streak";
+    sub = "Message each other on back-to-back days and watch the flame grow.";
+  }
+  return '<div class="streak-banner" role="status">'
+    + '<span class="streak-flame" aria-hidden="true">🔥</span>'
+    + '<span class="grow"><b>' + esc(title) + '</b><span>' + esc(sub) + '</span></span>'
+    + (s.days >= 2 ? '<span class="streak-days" aria-label="' + s.days + ' day streak">' + s.days + '</span>' : '')
+    + '</div>';
 }
 
 /* ---------- Read receipts + unread badges ✓✓💬 ----------
