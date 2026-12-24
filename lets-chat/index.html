@@ -333,6 +333,17 @@ html[data-theme="light"] .conv-head{background:rgba(255,255,255,.88);border-bott
 .poll-tools{display:flex;gap:8px;flex-wrap:wrap}
 html[data-theme="light"] .poll-opt{background:rgba(0,0,0,.04);border-color:rgba(0,0,0,.09)}
 html[data-theme="light"] .poll-editor input{background:rgba(255,255,255,.92)}
+.countdown-card{margin-top:13px;border-radius:18px;padding:20px 18px;text-align:center;color:#fff;background:linear-gradient(140deg,#141428,#3b1163 55%,#7b2ff7);box-shadow:inset 0 0 0 1px rgba(255,255,255,.16),0 10px 26px rgba(0,0,0,.28)}
+.countdown-card.done{background:linear-gradient(140deg,#7a1020,#e8364f 55%,#f59e0b)}
+.cd-label{font-size:12px;font-weight:850;letter-spacing:.14em;text-transform:uppercase;color:#ffd7e0}
+.cd-title{font-size:21px;font-weight:850;line-height:1.3;margin-top:5px;overflow-wrap:anywhere}
+.cd-time{display:block;font-size:30px;font-weight:900;letter-spacing:.02em;margin-top:9px;font-variant-numeric:tabular-nums}
+.cd-date{display:block;font-size:13px;color:rgba(255,255,255,.82);margin-top:6px}
+.cd-editor{margin-top:12px;display:flex;flex-direction:column;gap:9px}
+.cd-editor input{width:100%;background:rgba(23,23,31,.9);border:1px solid var(--line);border-radius:13px;padding:12px 14px;outline:none;font-size:15px;color:var(--text);color-scheme:dark}
+.cd-editor input:focus{border-color:var(--purple);box-shadow:0 0 0 3px rgba(123,47,247,.2)}
+html[data-theme="light"] .cd-editor input{background:rgba(255,255,255,.92);color-scheme:light}
+.explore-cd{display:block;margin-top:8px;font-weight:750;color:#ff8fa3}
 .appearance-title{font-size:13px;font-weight:850;letter-spacing:.12em;text-transform:uppercase;color:#ff8fa3;padding:18px 18px 8px}
 .reactions{display:flex;gap:7px;flex-wrap:wrap;margin-top:13px}
 .react-btn{display:flex;align-items:center;gap:5px;padding:7px 12px;border-radius:999px;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.08);font-size:16px;line-height:1;color:var(--muted)}
@@ -821,6 +832,12 @@ var sb = {
     rtSend("realtime:" + ch.name, "phx_leave", {});
   }
 };
+/* Countdown cards tick every second without a full re-render. */
+setInterval(function(){
+  var els = document.querySelectorAll("[data-cd-at]");
+  for (var i = 0; i < els.length; i++)
+    els[i].textContent = countdownLeftLabel(Number(els[i].getAttribute("data-cd-at")));
+}, 1000);
 /* Polling safety net so messages/feed still update if realtime drops. */
 var pollTick = 0;
 setInterval(function(){
@@ -845,7 +862,7 @@ setInterval(function(){
       });
   } else if (state.tab === "feed"){
     var c = document.getElementById("composer");
-    if ((!c || !c.value) && !state.composerText && !state.composerImage && !state.composerVoice && !state.voiceRecording && !state.storyOpen && !state.storyViewer && !state.editPostId && !state.noteOpen && !state.noteViewId){ loadFeed(); loadStories(); loadNotes(); }
+    if ((!c || !c.value) && !state.composerText && !state.composerImage && !state.composerVoice && !state.voiceRecording && !state.storyOpen && !state.storyViewer && !state.editPostId && !state.noteOpen && !state.noteViewId && !state.cdOpen){ loadFeed(); loadStories(); loadNotes(); }
   }
 }, 6000);
 
@@ -877,6 +894,7 @@ var state = {
   closeIds: [], closeNote: "",
   theme: "midnight", themeNote: "",
   pollOpen: false, pollOptions: ["", ""], pollVoting: {}, reacting: {},
+  cdOpen: false, cdLabel: "", cdWhen: "",
   stories: [], storiesLoading: false, storiesError: "", storySeen: {},
   storyOpen: false, storyText: "", storyImage: null, storyBusy: false,
   storyHint: "", storyViewer: null, storyNote: "", storyDeleteArm: null,
@@ -1153,6 +1171,7 @@ function quoteMarker(post){
   var text = cleanBody(post.body);
   if (text === "📷") text = "";
   if (!text && parsePostVoice(post.body)) text = "🎙️ Voice post · " + voiceDurLabel(parsePostVoice(post.body).dur);
+  if (!text && parsePostCountdown(post.body)) text = "⏳ Countdown: " + parsePostCountdown(post.body).label;
   if (text.length > 400) text = text.slice(0, 400) + "…";
   return "[[LINKUP_QUOTE:" + post.id + "|"
     + encodeURIComponent(a.username || "someone") + "|"
@@ -1233,7 +1252,7 @@ function postMoodById(id){
   return null;
 }
 function parsePostMood(body){
-  var m = stripPinnedMarker(body).match(/\n?\[\[LINKUP_MOOD:([a-z]+)\]\](?=\n\[\[LINKUP_(?:POLL|QUOTE|BG|VOICEPOST|EDITED)\b|\s*$)/);
+  var m = stripPinnedMarker(body).match(/\n?\[\[LINKUP_MOOD:([a-z]+)\]\](?=\n\[\[LINKUP_(?:POLL|QUOTE|BG|VOICEPOST|COUNTDOWN|EDITED)\b|\s*$)/);
   return m ? postMoodById(m[1]) : null;
 }
 function postMoodHtml(post){
@@ -1287,6 +1306,71 @@ function composerVoiceHtml(){
     + '<audio controls preload="metadata" src="' + esc(state.composerVoice) + '" aria-label="Preview your voice post"></audio></span>'
     + '<button class="msg-img-remove" data-action="post-voice-remove" aria-label="Remove voice post">✕</button></div>';
 }
+/* ---------- Countdown posts ⏳ ----------
+   Pick a date in the composer and the post lands as a live
+   ticking countdown card for everyone (Feed, Saved, profile,
+   pinned, Explore). Stored as a hidden
+   [[LINKUP_COUNTDOWN:<epochMs>|<label>]] marker at the end of
+   the body — no schema change; it combines with text and mood,
+   editing/pinning keep it, and typing the marker yourself
+   stays plain text. Text/mood only: no picture/poll/repost/
+   voice/colour background (one attachment at a time). */
+function parsePostCountdown(body){
+  var m = stripPinnedMarker(body).match(/\n?\[\[LINKUP_COUNTDOWN:(\d{10,16})\|([^\]]*)\]\]\s*$/);
+  if (!m) return null;
+  var at = Number(m[1]), label;
+  try { label = decodeURIComponent(m[2]); } catch(e){ return null; }
+  label = String(label || "").trim();
+  if (!label || label.length > 60) return null;
+  if (!(at > 1577836800000 && at < 4102444800000)) return null; /* 2020–2100 */
+  return { at: at, label: label };
+}
+function countdownMarker(at, label){
+  return "[[LINKUP_COUNTDOWN:" + Math.round(at) + "|" + encodeURIComponent(label) + "]]";
+}
+function countdownLeftLabel(at, now){
+  var diff = at - (now || Date.now());
+  if (diff <= 0) return "🎉 It's time!";
+  var secs = Math.floor(diff / 1000);
+  var d = Math.floor(secs / 86400), h = Math.floor(secs % 86400 / 3600),
+      mi = Math.floor(secs % 3600 / 60), se = secs % 60;
+  var pad = function(n){ return (n < 10 ? "0" : "") + n; };
+  return (d ? d + (d === 1 ? " day · " : " days · ") : "")
+    + pad(h) + ":" + pad(mi) + ":" + pad(se) + " to go";
+}
+function countdownDateLabel(at){
+  try {
+    return new Date(at).toLocaleString(undefined,
+      { weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
+  } catch(e){ return ""; }
+}
+function postCountdownHtml(post){
+  var cd = parsePostCountdown(post.body);
+  if (!cd) return '';
+  var done = cd.at <= Date.now();
+  return '<div class="countdown-card' + (done ? " done" : "") + '">'
+    + '<span class="cd-label">⏳ Countdown</span>'
+    + '<div class="cd-title">' + esc(cd.label) + '</div>'
+    + '<span class="cd-time" data-cd-at="' + cd.at + '">' + countdownLeftLabel(cd.at) + '</span>'
+    + '<span class="cd-date">' + esc(countdownDateLabel(cd.at)) + '</span></div>';
+}
+function composerCountdownHtml(){
+  if (!state.cdOpen) return '';
+  var at = state.cdWhen ? new Date(state.cdWhen).getTime() : NaN;
+  var preview = (!isNaN(at) && at > Date.now())
+    ? '<p class="composer-hint" style="margin:0">⏳ ' + esc(state.cdLabel.trim() || "Your countdown")
+      + ' — <b data-cd-at="' + at + '">' + countdownLeftLabel(at) + '</b> (' + esc(countdownDateLabel(at)) + ')</p>'
+    : '<p class="composer-hint" style="margin:0">Name it, pick a future date and time, then tap Post — everyone sees it tick down live ⏳</p>';
+  return '<div class="cd-editor"><span class="poll-tag">⏳ Countdown — what are we counting to?</span>'
+    + '<input id="cd-label" placeholder="e.g. My birthday 🎂 / Launch day 🚀" maxlength="60" value="' + esc(state.cdLabel) + '" aria-label="Countdown name">'
+    + '<input id="cd-when" type="datetime-local" value="' + esc(state.cdWhen) + '" aria-label="Countdown date and time">'
+    + '<div class="poll-tools">'
+    + '<button class="attach-btn" data-action="cd-preset" data-hours="1">＋1 hour</button>'
+    + '<button class="attach-btn" data-action="cd-preset" data-hours="24">＋1 day</button>'
+    + '<button class="attach-btn" data-action="cd-preset" data-hours="168">＋1 week</button>'
+    + '<button class="attach-btn" data-action="cd-toggle">✕ Remove countdown</button></div>'
+    + preview + '</div>';
+}
 function cleanBody(body){
   body = stripPinnedMarker(body);
   var story = parseStory(body);
@@ -1297,7 +1381,7 @@ function cleanBody(body){
   text = poll ? poll.question : text;
   var prev;
   do { prev = text;
-    text = text.replace(/\n?\[\[LINKUP_(?:BG:[a-z]+|MOOD:[a-z]+|VOICEPOST:\d+|EDITED|CHATIMG|CHATVOICE|COVER|NOTE)\]\]\s*$/, "");
+    text = text.replace(/\n?\[\[LINKUP_(?:BG:[a-z]+|MOOD:[a-z]+|VOICEPOST:\d+|COUNTDOWN:\d+\|[^\]]*|EDITED|CHATIMG|CHATVOICE|COVER|NOTE)\]\]\s*$/, "");
   } while (text !== prev);
   return text.trim();
 }
@@ -1316,6 +1400,8 @@ function postMarkerSuffix(body){
   else if (parsePostBg(text) && (m = text.match(/\n?(\[\[LINKUP_BG:[a-z]+\]\])\s*$/)))
     main = "\n" + m[1];
   else if (parsePostVoice(text) && (m = text.match(/\n?(\[\[LINKUP_VOICEPOST:\d+\]\])\s*$/)))
+    main = "\n" + m[1];
+  else if (parsePostCountdown(text) && (m = text.match(/\n?(\[\[LINKUP_COUNTDOWN:\d+\|[^\]]*\]\])\s*$/)))
     main = "\n" + m[1];
   var mood = parsePostMood(text);
   return (mood ? "\n[[LINKUP_MOOD:" + mood.id + "]]" : "") + main;
@@ -1340,7 +1426,8 @@ function rebuildEditedBody(post, newText){
       || text.indexOf("[[LINKUP_NOTE]]") > -1
       || text.indexOf("[[LINKUP_BG:") > -1
       || text.indexOf("[[LINKUP_MOOD:") > -1
-      || text.indexOf("[[LINKUP_VOICEPOST:") > -1)
+      || text.indexOf("[[LINKUP_VOICEPOST:") > -1
+      || text.indexOf("[[LINKUP_COUNTDOWN:") > -1)
     text += "\u200b"; /* typed markers stay plain text */
   var suffix = postMarkerSuffix(post.body);
   if (!text && postImageUrl(post) && !suffix) text = "📷";
@@ -2092,7 +2179,7 @@ async function saveNote(){
     state.noteError = "Notes are " + NOTE_MAX + " characters max — shorten it a little.";
     render(); return;
   }
-  if (text.indexOf("[[LINKUP_NOTE]]") > -1 || text.indexOf("[[LINKUP_MOOD:") > -1 || text.indexOf("[[LINKUP_VOICEPOST:") > -1) text = text + "\u200b"; /* typed marker stays plain text */
+  if (text.indexOf("[[LINKUP_NOTE]]") > -1 || text.indexOf("[[LINKUP_MOOD:") > -1 || text.indexOf("[[LINKUP_VOICEPOST:") > -1 || text.indexOf("[[LINKUP_COUNTDOWN:") > -1) text = text + "\u200b"; /* typed marker stays plain text */
   state.noteBusy = true; state.noteError = ""; render();
   var res = await sb.from("posts")
     .insert({ author_id: state.me.id, body: text + "\n[[LINKUP_NOTE]]" })
@@ -2540,7 +2627,7 @@ async function createStory(){
     var ta = document.getElementById("story-text"); if (ta) ta.focus();
     return;
   }
-  if (parseStory(text) || text.indexOf("[[LINKUP_CHATIMG]]") > -1 || text.indexOf("[[LINKUP_CHATVOICE]]") > -1 || text.indexOf("[[LINKUP_COVER]]") > -1 || text.indexOf("[[LINKUP_NOTE]]") > -1 || text.indexOf("[[LINKUP_MOOD:") > -1 || text.indexOf("[[LINKUP_VOICEPOST:") > -1) text = text + "\u200b"; /* typed marker stays plain text */
+  if (parseStory(text) || text.indexOf("[[LINKUP_CHATIMG]]") > -1 || text.indexOf("[[LINKUP_CHATVOICE]]") > -1 || text.indexOf("[[LINKUP_COVER]]") > -1 || text.indexOf("[[LINKUP_NOTE]]") > -1 || text.indexOf("[[LINKUP_MOOD:") > -1 || text.indexOf("[[LINKUP_VOICEPOST:") > -1 || text.indexOf("[[LINKUP_COUNTDOWN:") > -1) text = text + "\u200b"; /* typed marker stays plain text */
   state.storyText = text; state.storyHint = ""; state.storyBusy = true; render();
   var row = { author_id: state.me.id, body: (text || "📷") + "\n[[LINKUP_STORY]]" };
   var res;
@@ -2775,6 +2862,7 @@ function postHtml(post, rank){
           + (parsePostBg(post.body) ? '<p class="edit-post-note">🎨 The colour background stays.</p>' : '')
           + (parsePostMood(post.body) ? '<p class="edit-post-note">😊 Your mood (' + parsePostMood(post.body).label + ') stays on this post.</p>' : '')
           + (parsePostVoice(post.body) ? '<p class="edit-post-note">🎙️ Your voice post (' + voiceDurLabel(parsePostVoice(post.body).dur) + ') stays — you are editing the caption.</p>' : '')
+          + (parsePostCountdown(post.body) ? '<p class="edit-post-note">⏳ Your countdown (' + esc(parsePostCountdown(post.body).label) + ') stays — you are editing the words above it.</p>' : '')
           + (state.editPostError ? '<p class="edit-post-error">'+esc(state.editPostError)+'</p>' : '')
           + '<div class="edit-post-row"><button class="edit-cancel-btn" data-action="edit-post-cancel">Cancel</button>'
           + '<button class="edit-save-btn" data-action="edit-post-save" data-id="'+post.id+'" '+(state.editPostBusy ? "disabled" : "")+'>'
@@ -2782,6 +2870,7 @@ function postHtml(post, rank){
         : (postBgCardHtml(post) || ((cleanBody(post.body) && !(img && cleanBody(post.body) === "📷")) ? '<p class="post-body">'+richText(cleanBody(post.body))+'</p>' : '')))
     + (img ? '<img class="post-img" src="'+esc(img)+'" alt="Post picture" loading="lazy">' : '')
     + postVoiceHtml(post)
+    + postCountdownHtml(post)
     + pollHtml(post)
     + (parseQuote(post.body) ? quoteCardHtml(parseQuote(post.body), true) : '')
     + reactionsHtml(post)
@@ -2965,13 +3054,13 @@ function persistComposerAutosave(){
 }
 function clearComposerForDraft(){
   state.composerText = ""; state.composerMood = null; state.composerBg = null;
-  state.pollOpen = false; state.pollOptions = ["", ""]; state.composerHint = "";
+  state.pollOpen = false; state.pollOptions = ["", ""]; state.cdOpen = false; state.cdLabel = ""; state.cdWhen = ""; state.composerHint = "";
   persistComposerAutosave();
 }
 function saveCurrentDraft(){
   state.composerText = val("composer") || state.composerText;
-  if (state.composerImage || state.composerVoice || state.quotePost){
-    state.composerHint = "Drafts save words, feeling, background and poll options — not a picture, voice post or repost. Post or remove that part first, then save the draft ✍️";
+  if (state.composerImage || state.composerVoice || state.quotePost || state.cdOpen){
+    state.composerHint = "Drafts save words, feeling, background and poll options — not a picture, voice post, repost or countdown. Post or remove that part first, then save the draft ✍️";
     state.draftsOpen = true; render(); return;
   }
   var snap = currentDraftSnapshot();
@@ -3071,6 +3160,7 @@ function feedHtml(){
     + composerBgHtml()
     + composerMoodHtml()
     + composerVoiceHtml()
+    + composerCountdownHtml()
     + (state.composerImage ? '<div class="composer-preview"><img src="'+esc(state.composerImage)+'" alt="Picture to post">'
         + '<button class="preview-remove" data-action="remove-post-image" aria-label="Remove picture">×</button></div>' : '')
     + (state.quotePost ? '<div class="quote-banner"><span class="quote-tag">🔁 Reposting — add your take above (optional), then tap Post</span>'
@@ -3089,6 +3179,7 @@ function feedHtml(){
     + (state.composerHint ? '<p class="composer-hint" id="composer-hint">'+esc(state.composerHint)+'</p>' : '')
     + '<div class="composer-row"><span class="poll-tools"><label class="attach-btn" for="post-image-input">📷 Picture</label>'
     + '<button class="attach-btn" data-action="poll-toggle" aria-pressed="'+state.pollOpen+'">📊 Poll</button>'
+    + '<button class="attach-btn" data-action="cd-toggle" aria-pressed="'+state.cdOpen+'">⏳ Countdown</button>'
     + '<button class="attach-btn" data-action="'+(state.voiceRecording && state.voiceTarget === "post" ? "post-voice-stop" : "post-voice-start")+'" aria-label="'+(state.voiceRecording && state.voiceTarget === "post" ? "Stop recording" : "Record a voice post")+'">'+(state.voiceRecording && state.voiceTarget === "post" ? "⏹ Stop" : "🎙️ Voice")+'</button>'
     + '<button class="attach-btn" data-action="drafts-toggle" aria-expanded="'+state.draftsOpen+'">✍️ Drafts'+(state.drafts.length ? ' ('+state.drafts.length+')' : '')+'</button></span>'
     + '<span class="post-meta" id="composer-count">'+state.composerText.length+'/2000</span>'
@@ -3368,6 +3459,7 @@ function exploreHtml(){
         + (postBgCardHtml(post) || ((cleanBody(post.body) && !(img && cleanBody(post.body) === "📷")) ? '<span class="post-body" style="display:block">'+richText(cleanBody(post.body))+(post.poll ? ' <span class="poll-tag">📊 Poll · '+post.poll.total+' votes — tap to vote</span>' : '')+'</span>' : ''))
         + (img ? '<img class="explore-thumb" src="'+esc(img)+'" alt="Post picture" loading="lazy">' : '')
         + (parsePostVoice(post.body) ? '<span class="explore-voice">🎙️ Voice post · '+voiceDurLabel(parsePostVoice(post.body).dur)+' — tap to listen</span>' : '')
+        + (parsePostCountdown(post.body) ? '<span class="explore-cd">⏳ Countdown: '+esc(parsePostCountdown(post.body).label)+' · <span data-cd-at="'+parsePostCountdown(post.body).at+'">'+countdownLeftLabel(parsePostCountdown(post.body).at)+'</span></span>' : '')
         + '<span class="post-actions explore-save"><button class="save-btn'+(isSaved(post.id)?" saved":"")+'" data-action="save-toggle" data-id="'+post.id+'">'+(isSaved(post.id)?"🔖 Saved ✓":"🔖 Save")+'</button></span>'
         + '</div>';
     }).join("");
@@ -3534,6 +3626,7 @@ function startQuoteRepost(id){
   var a = post.author || {};
   var text = cleanBody(post.body); if (text === "📷") text = "";
   if (!text && parsePostVoice(post.body)) text = "🎙️ Voice post · " + voiceDurLabel(parsePostVoice(post.body).dur);
+  if (!text && parsePostCountdown(post.body)) text = "⏳ Countdown: " + parsePostCountdown(post.body).label;
   state.quotePost = { origId: String(post.id), username: a.username || "someone",
     name: a.display_name || a.username || "Someone",
     origText: text.length > 400 ? text.slice(0, 400) + "…" : text,
@@ -3561,7 +3654,27 @@ async function createPost(){
       : "A voice post cannot have a colour background — tap ✕ on 🎨 Background or remove the voice post (✕), then tap Post.";
     render(); return;
   }
-  if (parseStory(body) || parseQuote(body) || body.indexOf("[[LINKUP_EDITED]]") > -1 || body.indexOf("[[LINKUP_PINNED]]") > -1 || body.indexOf("[[LINKUP_CHATIMG]]") > -1 || body.indexOf("[[LINKUP_CHATVOICE]]") > -1 || body.indexOf("[[LINKUP_COVER]]") > -1 || body.indexOf("[[LINKUP_NOTE]]") > -1 || body.indexOf("[[LINKUP_BG:") > -1 || body.indexOf("[[LINKUP_MOOD:") > -1 || body.indexOf("[[LINKUP_VOICEPOST:") > -1) body = body + "\u200b"; /* typed markers stay plain text */
+  if (state.cdOpen){
+    state.cdLabel = val("cd-label") != null ? val("cd-label") : state.cdLabel;
+    state.cdWhen = val("cd-when") != null ? val("cd-when") : state.cdWhen;
+  }
+  var cdAt = state.cdOpen && state.cdWhen ? new Date(state.cdWhen).getTime() : NaN;
+  var cdLabel = state.cdOpen ? String(state.cdLabel || "").trim() : "";
+  if (state.cdOpen){
+    var cdBlock = image ? "A countdown post cannot also have a picture — remove one of them (× / ✕ Remove countdown), then tap Post."
+      : voice ? "A countdown post cannot also be a voice post — remove one of them (✕), then tap Post."
+      : state.pollOpen ? "A countdown cannot also be a poll — remove the poll (✕ Remove poll) or the countdown (✕), then tap Post."
+      : state.quotePost ? "A countdown cannot also be a repost — cancel the repost (✕) or remove the countdown (✕), then tap Post."
+      : (state.composerBg && postBgById(state.composerBg)) ? "A countdown cannot have a colour background — tap ✕ on 🎨 Background or remove the countdown (✕), then tap Post."
+      : !cdLabel ? "Name your countdown first ⏳ e.g. \u201CMy birthday 🎂\u201D — then tap Post."
+      : cdLabel.length > 60 ? "Countdown names are 60 characters max — shorten it, then tap Post."
+      : (isNaN(cdAt) || cdAt <= Date.now() + 30000) ? "Pick a future date and time for your countdown ⏳ then tap Post."
+      : cdAt > Date.now() + 5 * 365.25 * 86400000 ? "That countdown is over 5 years away — pick a nearer date, then tap Post."
+      : "";
+    if (cdBlock){ state.composerText = body; state.composerHint = cdBlock; render();
+      var cdf = document.getElementById(!cdLabel ? "cd-label" : "cd-when"); if (cdf) cdf.focus(); return; }
+  }
+  if (parseStory(body) || parseQuote(body) || body.indexOf("[[LINKUP_EDITED]]") > -1 || body.indexOf("[[LINKUP_PINNED]]") > -1 || body.indexOf("[[LINKUP_CHATIMG]]") > -1 || body.indexOf("[[LINKUP_CHATVOICE]]") > -1 || body.indexOf("[[LINKUP_COVER]]") > -1 || body.indexOf("[[LINKUP_NOTE]]") > -1 || body.indexOf("[[LINKUP_BG:") > -1 || body.indexOf("[[LINKUP_MOOD:") > -1 || body.indexOf("[[LINKUP_VOICEPOST:") > -1 || body.indexOf("[[LINKUP_COUNTDOWN:") > -1) body = body + "\u200b"; /* typed markers stay plain text */
   if (state.composerBg && postBgById(state.composerBg)){
     var bgBlock = image ? "A colour background is for text only — remove the picture (×) or tap ✕ on 🎨 Background, then tap Post."
       : state.pollOpen ? "A colour background cannot also be a poll — remove the poll (✕ Remove poll) or tap ✕ on 🎨 Background, then tap Post."
@@ -3593,8 +3706,8 @@ async function createPost(){
       render(); return;
     }
   }
-  if (!body && !image && !voice && !state.quotePost && !postMoodById(state.composerMood)){
-    state.composerHint = "Write something first, tap 📷 Picture, 🎙️ Voice, or pick a 😊 Feeling — then tap Post.";
+  if (!body && !image && !voice && !state.quotePost && !state.cdOpen && !postMoodById(state.composerMood)){
+    state.composerHint = "Write something first, tap 📷 Picture, 🎙️ Voice, ⏳ Countdown, or pick a 😊 Feeling — then tap Post.";
     render();
     var ta = document.getElementById("composer"); if (ta) ta.focus();
     return;
@@ -3604,7 +3717,10 @@ async function createPost(){
   var mood = postMoodById(state.composerMood);
   var moodMarker = mood ? "[[LINKUP_MOOD:" + mood.id + "]]" : "";
   var sendBody;
-  if (voice)
+  if (state.cdOpen)
+    sendBody = (body ? body + "\n" : "") + (moodMarker ? moodMarker + "\n" : "")
+      + countdownMarker(cdAt, cdLabel);
+  else if (voice)
     sendBody = (body ? body + "\n" : "") + (moodMarker ? moodMarker + "\n" : "")
       + "[[LINKUP_VOICEPOST:" + Math.max(1, Math.min(65, state.composerVoiceDur || 1)) + "]]";
   else if (state.quotePost)
@@ -3629,11 +3745,11 @@ async function createPost(){
   state.composerBusy = false;
   if (res.error){
     /* Keep text + picture so Berry can simply tap Post again. */
-    state.composerHint = "Post did not go through (" + res.error.message + "). Your text, picture, voice and mood are still here — check connection and tap Post again.";
+    state.composerHint = "Post did not go through (" + res.error.message + "). Your text, picture, voice, mood and countdown are still here — check connection and tap Post again.";
     render(); return;
   }
   state.composerText = ""; state.composerImage = null; state.feedError = ""; state.quotePost = null; state.composerBg = null; state.composerMood = null; state.composerVoice = null; state.composerVoiceDur = 0; state.draftNote = ""; persistComposerAutosave();
-  state.pollOpen = false; state.pollOptions = ["", ""];
+  state.pollOpen = false; state.pollOptions = ["", ""]; state.cdOpen = false; state.cdLabel = ""; state.cdWhen = "";
   await loadFeed(); render();
 }
 async function changeAvatar(file){
@@ -3733,6 +3849,7 @@ async function sharePost(id){
   var url = postShareUrl(id);
   var who = post && post.author ? "@" + (post.author.username || "someone") : "someone";
   var snippet = post ? cleanBody(post.body).slice(0, 120) : "";
+  if (post && !snippet && parsePostCountdown(post.body)) snippet = "⏳ Countdown: " + parsePostCountdown(post.body).label;
   var text = "Check out " + who + "'s post on Linkup" + (snippet ? ": \u201C" + snippet + "\u201D" : "");
   if (navigator.share){
     try { await navigator.share({ title: "Linkup", text: text, url: url }); return; }
@@ -6289,6 +6406,27 @@ app.addEventListener("click", function(e){
     render();
     var cm = document.getElementById("composer"); if (cm) cm.focus();
   }
+  else if (action === "cd-toggle"){
+    state.composerText = val("composer") || state.composerText;
+    if (state.cdOpen){ state.cdOpen = false; state.cdLabel = ""; state.cdWhen = ""; state.composerHint = ""; }
+    else {
+      state.cdOpen = true;
+      state.composerHint = "Countdown on ⏳ Name it, pick the date, then tap Post — it ticks down live for everyone.";
+    }
+    render();
+    var cdl = document.getElementById(state.cdOpen ? "cd-label" : "composer"); if (cdl) cdl.focus();
+  }
+  else if (action === "cd-preset"){
+    state.composerText = val("composer") || state.composerText;
+    state.cdLabel = val("cd-label") != null ? val("cd-label") : state.cdLabel;
+    var hrs = Number(btn.getAttribute("data-hours")) || 24;
+    var when = new Date(Date.now() + hrs * 3600000);
+    var pad2 = function(n){ return (n < 10 ? "0" : "") + n; };
+    state.cdWhen = when.getFullYear() + "-" + pad2(when.getMonth() + 1) + "-" + pad2(when.getDate())
+      + "T" + pad2(when.getHours()) + ":" + pad2(when.getMinutes());
+    render();
+    var cdw = document.getElementById("cd-when"); if (cdw) cdw.focus();
+  }
   else if (action === "drafts-toggle"){ state.composerText = val("composer") || state.composerText; state.draftsOpen = !state.draftsOpen; state.draftDeleteArmId = null; render(); }
   else if (action === "draft-save") saveCurrentDraft();
   else if (action === "draft-load") loadDraft(id);
@@ -6509,6 +6647,8 @@ app.addEventListener("input", function(e){
     var sc = document.getElementById("story-count");
     if (sc) sc.textContent = e.target.value.length + "/500";
   }
+  if (e.target.id === "cd-label") state.cdLabel = e.target.value;
+  if (e.target.id === "cd-when") state.cdWhen = e.target.value;
   if (e.target.id === "msg-poll-q") state.msgPollQ = e.target.value;
   if (/^msg-poll-opt-\d$/.test(e.target.id))
     state.msgPollOpts[Number(e.target.id.slice(-1))] = e.target.value;
