@@ -221,6 +221,16 @@ label.lbl{display:block;text-align:left;font-size:13px;font-weight:650;color:var
 .composer-preview{position:relative;margin:10px 0 4px}
 .composer-preview img{width:100%;max-height:340px;object-fit:cover;border-radius:16px;display:block}
 .composer-hint{color:#ffb3c0;font-size:13.5px;line-height:1.45;margin:8px 0 2px}
+.drafts-panel{margin-top:12px;border:1px solid rgba(255,255,255,.1);border-radius:16px;padding:12px;background:rgba(255,255,255,.035)}
+.drafts-head{display:flex;justify-content:space-between;align-items:center;gap:10px;font-weight:850;font-size:14px}
+.drafts-note{color:var(--muted);font-size:12.5px;line-height:1.5;margin:6px 0 10px}
+.draft-row{border-top:1px solid rgba(255,255,255,.07);padding:10px 0}
+.draft-text{font-size:14.5px;line-height:1.5;white-space:pre-wrap;word-break:break-word;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
+.draft-meta{color:var(--muted);font-size:12px;margin-top:4px}
+.draft-tools{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.draft-tools .attach-btn{font-size:13px;padding:7px 11px}
+html[data-theme="light"] .drafts-panel{border-color:rgba(0,0,0,.09);background:rgba(0,0,0,.03)}
+html[data-theme="light"] .draft-row{border-top-color:rgba(0,0,0,.07)}
 .file-input{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}
 label.attach-btn,label.avatar-edit{cursor:pointer;-webkit-tap-highlight-color:transparent}
 .preview-remove{position:absolute;top:8px;right:8px;width:32px;height:32px;border-radius:50%;background:rgba(0,0,0,.65);color:#fff;font-size:18px;display:grid;place-items:center}
@@ -768,7 +778,8 @@ var state = {
   viewCoverUrl: null, editDraft: null,
   notes: [], notesError: "", noteOpen: false, noteText: "", noteBusy: false,
   noteError: "", noteMsg: "", noteDeleteArm: false, noteViewId: null, viewNote: null,
-  pendingMsgDraft: ""
+  pendingMsgDraft: "",
+  drafts: [], draftsOpen: false, draftsLoaded: false, draftDeleteArmId: null, draftNote: ""
 };
 var feedChannel = null, msgChannel = null, badgeSeq = 0;
 
@@ -2492,7 +2503,7 @@ function logoutTest(){
   storeTestSession(null);
   state.session = null; state.me = null; state.activeConv = null;
   state.authError = ""; state.authNotice = ""; state.feedError = "";
-  state.savedIds = []; state.savedPosts = [];
+  state.savedIds = []; state.savedPosts = []; state.drafts = []; state.draftsOpen = false; state.draftsLoaded = false; state.draftNote = ""; state.composerText = "";
   render();
 }
 async function restoreTestSession(){
@@ -2632,7 +2643,150 @@ function feedTabsHtml(){
       + (t[2] === null ? '' : '<span class="tab-count">'+t[2]+'</span>') + '</button>';
   }).join("") + '</div>';
 }
+
+/* ---------- Post drafts ✍️ ----------
+   Save up to 20 post drafts (text + feeling + colour background +
+   poll options) per user on this device, and autosave whatever is
+   in the composer so closing the app mid-post restores it.
+   Pictures/voice/reposts are not stored in drafts — the panel says
+   so plainly. No database change; drafts never leave the device. */
+var DRAFTS_MAX = 20;
+function draftsKey(){ return "linkup_drafts:" + state.me.id; }
+function composerAutosaveKey(){ return "linkup_composer_autosave:" + state.me.id; }
+function cleanDraft(d){
+  if (!d || typeof d.text !== "string") return null;
+  var text = d.text.slice(0, 2000);
+  if (!text.trim() && !postMoodById(d.mood) && !postBgById(d.bg)) return null;
+  return { id: String(d.id || ("d" + Date.now())), text: text,
+    mood: postMoodById(d.mood) ? d.mood : null,
+    bg: postBgById(d.bg) ? d.bg : null,
+    poll: Array.isArray(d.poll) ? d.poll.slice(0,4).map(function(x){ return String(x||"").slice(0,60); }) : null,
+    at: (typeof d.at === "string" && !isNaN(Date.parse(d.at))) ? d.at : new Date().toISOString() };
+}
+function loadDrafts(){
+  state.drafts = []; state.draftsLoaded = true; state.draftDeleteArmId = null;
+  try {
+    var v = JSON.parse(safeStorage.getItem(draftsKey()) || "[]");
+    if (Array.isArray(v)) state.drafts = v.map(cleanDraft).filter(Boolean).slice(0, DRAFTS_MAX);
+  } catch(e){}
+  /* Restore an autosaved composer (app closed mid-post). */
+  try {
+    var a = cleanDraft(JSON.parse(safeStorage.getItem(composerAutosaveKey()) || "null"));
+    if (a && !state.composerText){
+      state.composerText = a.text; state.composerMood = a.mood; state.composerBg = a.bg;
+      if (a.poll && a.poll.some(function(x){ return x.trim(); })){ state.pollOpen = true; state.pollOptions = a.poll.concat(["",""]).slice(0, Math.max(2, a.poll.length)); }
+      state.draftNote = "✍️ Draft restored — your words were autosaved on this device.";
+    }
+  } catch(e){}
+}
+function persistDrafts(){
+  try { safeStorage.setItem(draftsKey(), JSON.stringify(state.drafts.slice(0, DRAFTS_MAX))); return true; }
+  catch(e){ return false; }
+}
+function currentDraftSnapshot(){
+  return cleanDraft({ id: "d" + Date.now() + Math.floor(Math.random()*100000),
+    text: val("composer") || state.composerText || "",
+    mood: state.composerMood, bg: state.composerBg,
+    poll: state.pollOpen ? state.pollOptions.slice() : null,
+    at: new Date().toISOString() });
+}
+function persistComposerAutosave(){
+  if (!state.me || !state.draftsLoaded) return;
+  var snap = cleanDraft({ id: "autosave", text: state.composerText || "",
+    mood: state.composerMood, bg: state.composerBg,
+    poll: state.pollOpen ? state.pollOptions.slice() : null, at: new Date().toISOString() });
+  try {
+    if (snap) safeStorage.setItem(composerAutosaveKey(), JSON.stringify(snap));
+    else safeStorage.removeItem(composerAutosaveKey());
+  } catch(e){}
+}
+function clearComposerForDraft(){
+  state.composerText = ""; state.composerMood = null; state.composerBg = null;
+  state.pollOpen = false; state.pollOptions = ["", ""]; state.composerHint = "";
+  persistComposerAutosave();
+}
+function saveCurrentDraft(){
+  state.composerText = val("composer") || state.composerText;
+  if (state.composerImage || state.composerVoice || state.quotePost){
+    state.composerHint = "Drafts save words, feeling, background and poll options — not a picture, voice post or repost. Post or remove that part first, then save the draft ✍️";
+    state.draftsOpen = true; render(); return;
+  }
+  var snap = currentDraftSnapshot();
+  if (!snap){
+    state.composerHint = "Write something first, then tap 💾 Save draft ✍️";
+    state.draftsOpen = true; render();
+    var ta = document.getElementById("composer"); if (ta) ta.focus();
+    return;
+  }
+  var same = state.drafts.findIndex(function(d){ return d.text === snap.text && d.mood === snap.mood && d.bg === snap.bg && JSON.stringify(d.poll) === JSON.stringify(snap.poll); });
+  if (same > -1) state.drafts.splice(same, 1);
+  state.drafts = [snap].concat(state.drafts).slice(0, DRAFTS_MAX);
+  if (!persistDrafts()){
+    state.composerHint = "This device could not save the draft (storage full?) — your words are still in the composer.";
+    render(); return;
+  }
+  clearComposerForDraft();
+  state.draftsOpen = true; state.draftDeleteArmId = null;
+  state.draftNote = "💾 Draft saved on this device — tap ✍️ Drafts any time to finish it.";
+  render();
+}
+function loadDraft(id){
+  var idx = state.drafts.findIndex(function(d){ return d.id === id; });
+  if (idx < 0) return;
+  state.composerText = val("composer") || state.composerText;
+  if (state.composerImage || state.composerVoice || state.quotePost){
+    state.composerHint = "Post or remove the picture / voice post / repost in the composer first, then load a draft ✍️";
+    render(); return;
+  }
+  var draft = state.drafts[idx];
+  var current = currentDraftSnapshot();
+  state.drafts.splice(idx, 1);
+  if (current && current.text !== draft.text) state.drafts = [current].concat(state.drafts).slice(0, DRAFTS_MAX);
+  persistDrafts();
+  state.composerText = draft.text; state.composerMood = draft.mood; state.composerBg = draft.bg;
+  if (draft.poll && draft.poll.some(function(x){ return x.trim(); })){
+    state.pollOpen = true; state.pollOptions = draft.poll.concat(["",""]).slice(0, Math.max(2, draft.poll.length));
+  } else { state.pollOpen = false; state.pollOptions = ["", ""]; }
+  state.composerHint = ""; state.draftDeleteArmId = null;
+  state.draftNote = current && current.text !== draft.text
+    ? "✍️ Draft loaded — what was in the composer was saved to Drafts first, nothing lost."
+    : "✍️ Draft loaded — finish it and tap Post.";
+  persistComposerAutosave();
+  render();
+  var ta = document.getElementById("composer"); if (ta){ ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
+}
+function deleteDraft(id){
+  if (state.draftDeleteArmId !== id){ state.draftDeleteArmId = id; render(); return; }
+  state.drafts = state.drafts.filter(function(d){ return d.id !== id; });
+  state.draftDeleteArmId = null;
+  persistDrafts();
+  state.draftNote = "🗑️ Draft deleted.";
+  render();
+}
+function draftsPanelHtml(){
+  if (!state.draftsOpen) return "";
+  var h = '<div class="drafts-panel"><div class="drafts-head"><span>✍️ Post drafts'
+    + (state.drafts.length ? ' (' + state.drafts.length + ')' : '') + '</span>'
+    + '<button class="attach-btn" data-action="drafts-toggle">✕ Close</button></div>'
+    + '<p class="drafts-note">Drafts live on this device only. Words, 😊 feeling, 🎨 background and 📊 poll options are saved — pictures, voice posts and reposts are not. Whatever you type is also autosaved, so closing Linkup mid-post brings your words back.</p>'
+    + '<div class="draft-tools" style="margin:0 0 4px"><button class="attach-btn" data-action="draft-save">💾 Save current as draft</button></div>';
+  if (!state.drafts.length)
+    h += '<p class="drafts-note" style="margin:8px 0 2px">No saved drafts yet. Write a post above, tap 💾 Save current as draft, and finish it whenever you are ready.</p>';
+  h += state.drafts.map(function(d){
+    var bits = [];
+    if (postMoodById(d.mood)) bits.push("feeling " + postMoodById(d.mood).label);
+    if (postBgById(d.bg)) bits.push("🎨 " + postBgById(d.bg).label + " background");
+    if (d.poll && d.poll.some(function(x){ return x.trim(); })) bits.push("📊 poll: " + d.poll.filter(Boolean).join(" / "));
+    return '<div class="draft-row"><div class="draft-text">' + esc(d.text || "(feeling check-in)") + '</div>'
+      + '<div class="draft-meta">Saved ' + timeAgo(d.at) + ' ago' + (bits.length ? ' · ' + esc(bits.join(" · ")) : '') + '</div>'
+      + '<div class="draft-tools"><button class="attach-btn" data-action="draft-load" data-id="' + esc(d.id) + '">✍️ Load draft</button>'
+      + '<button class="attach-btn" data-action="draft-delete" data-id="' + esc(d.id) + '">'
+      + (state.draftDeleteArmId === d.id ? "🗑️ Delete? Tap again" : "🗑️ Delete") + '</button></div></div>';
+  }).join("");
+  return h + '</div>';
+}
 function feedHtml(){
+  persistComposerAutosave();
   var h = '<div class="topbar"><h1><span class="lets">Link</span><span class="chat">up</span></h1>'
     + '<div class="top-actions">'
     + '<button class="bell-btn" data-action="cycle-theme" aria-label="Change theme">🎨</button>'
@@ -2667,10 +2821,13 @@ function feedHtml(){
         + '<div class="poll-tools">'
         + (state.pollOptions.length < 4 ? '<button class="attach-btn" data-action="poll-add-option">＋ Add option</button>' : '')
         + '<button class="attach-btn" data-action="poll-toggle">✕ Remove poll</button></div></div>' : '')
+    + (state.draftNote ? '<p class="composer-hint">'+esc(state.draftNote)+'</p>' : '')
+    + draftsPanelHtml()
     + (state.composerHint ? '<p class="composer-hint" id="composer-hint">'+esc(state.composerHint)+'</p>' : '')
     + '<div class="composer-row"><span class="poll-tools"><label class="attach-btn" for="post-image-input">📷 Picture</label>'
     + '<button class="attach-btn" data-action="poll-toggle" aria-pressed="'+state.pollOpen+'">📊 Poll</button>'
-    + '<button class="attach-btn" data-action="'+(state.voiceRecording && state.voiceTarget === "post" ? "post-voice-stop" : "post-voice-start")+'" aria-label="'+(state.voiceRecording && state.voiceTarget === "post" ? "Stop recording" : "Record a voice post")+'">'+(state.voiceRecording && state.voiceTarget === "post" ? "⏹ Stop" : "🎙️ Voice")+'</button></span>'
+    + '<button class="attach-btn" data-action="'+(state.voiceRecording && state.voiceTarget === "post" ? "post-voice-stop" : "post-voice-start")+'" aria-label="'+(state.voiceRecording && state.voiceTarget === "post" ? "Stop recording" : "Record a voice post")+'">'+(state.voiceRecording && state.voiceTarget === "post" ? "⏹ Stop" : "🎙️ Voice")+'</button>'
+    + '<button class="attach-btn" data-action="drafts-toggle" aria-expanded="'+state.draftsOpen+'">✍️ Drafts'+(state.drafts.length ? ' ('+state.drafts.length+')' : '')+'</button></span>'
     + '<span class="post-meta" id="composer-count">'+state.composerText.length+'/2000</span>'
     + '<button class="post-btn" id="post-btn" data-action="create-post" '+(state.composerBusy ? "disabled" : "")+'>'+(state.composerBusy ? "Posting…" : "Post")+'</button></div>'
     + '<input type="file" id="post-image-input" accept="image/*" class="file-input"></div>';
@@ -3193,7 +3350,7 @@ async function createPost(){
     state.composerHint = "Post did not go through (" + res.error.message + "). Your text, picture, voice and mood are still here — check connection and tap Post again.";
     render(); return;
   }
-  state.composerText = ""; state.composerImage = null; state.feedError = ""; state.quotePost = null; state.composerBg = null; state.composerMood = null; state.composerVoice = null; state.composerVoiceDur = 0;
+  state.composerText = ""; state.composerImage = null; state.feedError = ""; state.quotePost = null; state.composerBg = null; state.composerMood = null; state.composerVoice = null; state.composerVoiceDur = 0; state.draftNote = ""; persistComposerAutosave();
   state.pollOpen = false; state.pollOptions = ["", ""];
   await loadFeed(); render();
 }
@@ -4656,7 +4813,7 @@ async function saveProfile(){
 /* ---------- App flow ---------- */
 function enterApp(){
   state.tab = "feed"; /* Feed first, like Instagram */
-  loadSavedIds(); loadFeedMode(); loadTheme(); loadStorySeen(); readSharedPostParam(); render();
+  loadSavedIds(); loadFeedMode(); loadTheme(); loadStorySeen(); loadDrafts(); readSharedPostParam(); render();
   loadBerrySuggestion(); loadFeed().then(maybeOpenSharedPost); loadStories(); loadNotes(); loadNotifications(); loadFollowingIds(); loadChatUnread(); loadMyCover();
   if (feedChannel) sb.removeChannel(feedChannel);
   feedChannel = sb.channel("feed-live")
@@ -4789,6 +4946,10 @@ app.addEventListener("click", function(e){
     render();
     var cm = document.getElementById("composer"); if (cm) cm.focus();
   }
+  else if (action === "drafts-toggle"){ state.composerText = val("composer") || state.composerText; state.draftsOpen = !state.draftsOpen; state.draftDeleteArmId = null; render(); }
+  else if (action === "draft-save") saveCurrentDraft();
+  else if (action === "draft-load") loadDraft(id);
+  else if (action === "draft-delete"){ state.composerText = val("composer") || state.composerText; deleteDraft(id); }
   else if (action === "quote-cancel"){ state.quotePost = null; state.composerText = val("composer") || state.composerText; render(); }
   else if (action === "quote-open"){
     state.pendingPostId = id; state.viewProfile = null; state.tab = "feed"; render();
@@ -4919,6 +5080,7 @@ app.addEventListener("input", function(e){
   if (e.target.id === "f-email") state.authForm.email = e.target.value;
   if (e.target.id === "composer"){
     state.composerText = e.target.value;
+    persistComposerAutosave();
     var c = document.getElementById("composer-count");
     if (c) c.textContent = e.target.value.length + "/2000";
     if (state.composerHint){ state.composerHint = ""; var h = document.getElementById("composer-hint"); if (h) h.remove(); }
