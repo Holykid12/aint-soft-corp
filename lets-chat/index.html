@@ -558,6 +558,19 @@ html[data-theme="light"] .cmt-reply-btn:hover{color:#16161f}
 html[data-theme="light"] .close-badge{color:#92400e;background:rgba(250,204,21,.18)}
 html[data-theme="light"] .close-note{color:#92400e}
 html[data-theme="light"] .person-actions .close-person-btn{color:#92400e;background:rgba(250,204,21,.12)}
+/* ---------- Starred messages ⭐💬 ---------- */
+.msg-react-add.starred{background:linear-gradient(90deg,rgba(217,119,6,.95),rgba(234,179,8,.95));border-color:transparent;color:#fff}
+.msg-star-mark{font-size:11px}
+.starred-card{margin:0 16px 12px;padding:14px 15px;border-radius:18px;background:var(--card);border:1px solid rgba(250,204,21,.4);box-shadow:var(--shadow);animation:rise .35s ease both}
+.starred-who{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-weight:800;font-size:14.5px}
+.starred-who .post-meta{font-weight:650}
+.starred-text{margin-top:8px;font-size:15px;line-height:1.55;white-space:pre-wrap;word-break:break-word}
+.starred-gone{margin-top:8px;font-size:14px;color:var(--muted);font-style:italic;line-height:1.5}
+.starred-tools{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.starred-tools button{padding:8px 15px;border-radius:999px;font-weight:750;font-size:13.5px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);color:var(--text)}
+.starred-tools .starred-open{background:linear-gradient(90deg,rgba(217,119,6,.95),rgba(234,179,8,.95));border-color:transparent;color:#fff}
+html[data-theme="light"] .starred-tools button{background:rgba(0,0,0,.05);border-color:rgba(0,0,0,.1)}
+html[data-theme="light"] .starred-tools .starred-open{color:#fff}
 </style>
 </head>
 <body>
@@ -826,7 +839,8 @@ var state = {
   notes: [], notesError: "", noteOpen: false, noteText: "", noteBusy: false,
   noteError: "", noteMsg: "", noteDeleteArm: false, noteViewId: null, viewNote: null,
   pendingMsgDraft: "",
-  drafts: [], draftsOpen: false, draftsLoaded: false, draftDeleteArmId: null, draftNote: ""
+  drafts: [], draftsOpen: false, draftsLoaded: false, draftDeleteArmId: null, draftNote: "",
+  starredMsgs: [], starredSearch: "", starredNote: "", starredLoading: false, starredLive: null
 };
 var feedChannel = null, msgChannel = null, badgeSeq = 0;
 
@@ -2534,7 +2548,8 @@ function render(){
   if (!state.me){ app.innerHTML = authHtml(); return; }
   if (state.tab === "person"){ app.innerHTML = '<main class="screen">' + personHtml() + '</main>' + navHtml(); return; }
   if (state.tab === "chats" && state.activeConv){ app.innerHTML = conversationHtml(); scrollMessages(); return; } /* no bottom nav in a chat: it covered the message box + send button */
-  var body = state.tab === "saved" ? savedHtml()
+  var body = state.tab === "starred" ? starredHtml()
+    : state.tab === "saved" ? savedHtml()
     : state.tab === "explore" ? exploreHtml()
     : state.tab === "alerts" ? alertsHtml()
     : state.tab === "feed" ? feedHtml()
@@ -2641,7 +2656,7 @@ function logoutTest(){
   storeTestSession(null);
   state.session = null; state.me = null; state.activeConv = null;
   state.authError = ""; state.authNotice = ""; state.feedError = "";
-  state.savedIds = []; state.savedPosts = []; state.closeIds = []; state.closeNote = ""; state.drafts = []; state.draftsOpen = false; state.draftsLoaded = false; state.draftNote = ""; state.composerText = "";
+  state.savedIds = []; state.savedPosts = []; state.closeIds = []; state.closeNote = ""; state.drafts = []; state.draftsOpen = false; state.draftsLoaded = false; state.draftNote = ""; state.composerText = ""; state.starredMsgs = []; state.starredSearch = ""; state.starredNote = ""; state.starredLive = null;
   render();
 }
 async function restoreTestSession(){
@@ -3989,7 +4004,10 @@ async function loadConversations(){
   return list;
 }
 function chatsHtml(){
-  var h = '<div class="topbar"><h1><span class="lets">Link</span><span class="chat">up</span></h1></div>'
+  var h = '<div class="topbar"><h1><span class="lets">Link</span><span class="chat">up</span></h1>'
+    + '<button class="bell-btn" data-action="open-starred" aria-label="Starred messages">⭐'
+    + (state.starredMsgs.length ? '<span class="bell-count">'+(state.starredMsgs.length > 99 ? "99+" : state.starredMsgs.length)+'</span>' : '')
+    + '</button></div>'
     + '<input class="search" id="chat-search" placeholder="Search people to message…" value="'+esc(state.chatSearch)+'">';
   h += state.chatPeople.map(function(p){
     return '<button class="chat-row" data-action="open-with" data-id="'+p.id+'">'+avatarHtml(p)
@@ -4030,7 +4048,7 @@ function conversationHtml(){
   var seenIdx = seenUpToIndex(visible), lastOwnIdx = -1;
   visible.forEach(function(m, i){ if (m.sender_id === state.me.id) lastOwnIdx = i; });
   if (!visible.length) h += '<p class="empty">No messages yet. Say hello 👋<br>Tap 📷 to send a picture, or 🎙️ for a voice note.</p>';
-  else h += '<p class="note" style="text-align:center;padding:0 10px 4px">📷 picture · 🎙️ voice note · 😊 React, ↩️ Reply, 📌 Pin or ↪️ Forward under any message · ✓ sent, blue ✓✓ seen · your own messages can be ✏️ edited or 🗑️ deleted</p>';
+  else h += '<p class="note" style="text-align:center;padding:0 10px 4px">📷 picture · 🎙️ voice note · 😊 React, ↩️ Reply, 📌 Pin, ↪️ Forward or ⭐ Star under any message · ✓ sent, blue ✓✓ seen · your own messages can be ✏️ edited or 🗑️ deleted</p>';
   h += visible.map(function(m, idx){
     var mine = m.sender_id === state.me.id;
     var fwd = msgForward(m.body);
@@ -4060,7 +4078,7 @@ function conversationHtml(){
         + '<span class="q-name">↩️ '+esc(reply.name)+'</span><span class="q-text">'+esc(reply.snippet)+'</span></button>'
       : '';
     return '<div class="msg-wrap '+(mine?"me":"them")+'" id="msg-'+esc(m.id)+'"><div class="bubble '+(mine?"me":"them")+(pic?" has-img":"")+'">'+quote+(fwd ? '<span class="fwd-label">↪️ Forwarded</span>' : '')+inner
-      + '<span class="t">'+clockTime(m.created_at)+(isEditedMsg(m.body) ? " · edited ✏️" : "")
+      + '<span class="t">'+(isStarredMsg(m.id) ? '<span class="msg-star-mark" title="Starred">⭐ </span>' : '')+clockTime(m.created_at)+(isEditedMsg(m.body) ? " · edited ✏️" : "")
       + (mine ? (idx <= seenIdx ? ' <span class="tick-seen" title="Seen">✓✓</span>' : ' <span title="Sent">✓</span>') : "")
       + '</span></div>'
       + msgReactHtml(m) + msgEditHtml(m)
@@ -4977,6 +4995,10 @@ function msgReactHtml(m){
     +(state.msgPinBusy ? " disabled" : "")+'>'+(isPinnedMsg ? "📌 Pinned" : "📌 Pin")+'</button>';
   h += '<button class="msg-react-add" data-action="msg-forward" data-id="'+m.id
     +'" aria-expanded="'+(state.msgFwdId === String(m.id))+'" aria-label="Forward this message to another chat">↪️ Forward</button>';
+  var starredNow = isStarredMsg(m.id);
+  h += '<button class="msg-react-add'+(starredNow ? " starred" : "")+'" data-action="msg-star" data-id="'+m.id
+    +'" aria-pressed="'+starredNow+'" aria-label="'+(starredNow ? "Remove this message from your Starred messages" : "Star this message so you can find it again")+'">'
+    +(starredNow ? "⭐ Starred" : "⭐ Star")+'</button>';
   if (m.sender_id === state.me.id){
     var armed = state.deleteMsgArmId === String(m.id);
     var deleting = state.deleteMsgBusyId === String(m.id);
@@ -5216,6 +5238,179 @@ function streakHtml(){
     + '</div>';
 }
 
+
+/* ---------- Starred messages ⭐💬 ----------
+   Tap ⭐ Star under any message and it is kept in your Starred
+   list (Chats → ⭐, or Profile → ⭐ Starred Messages), newest
+   starred first, with search. Tap "Open chat" to jump straight
+   back to the message in its conversation (it flashes). The
+   list is private and kept per user on this device (no starred
+   table yet), like Saved posts. Opening the list re-checks the
+   real messages: edits show their new text, and a message that
+   was deleted for everyone shows as gone — its old text is not
+   kept on show. Device-local chats star on the device. */
+var STARRED_MAX = 200;
+function starredKey(){ return "linkup_starred_msgs:" + state.me.id; }
+function cleanStarredEntry(e){
+  if (!e || typeof e.id !== "string" || !e.id) return null;
+  function str(v, n){ return typeof v === "string" ? v.slice(0, n) : ""; }
+  return { id: e.id.slice(0, 90), convId: str(e.convId, 90),
+    otherId: str(e.otherId, 90), otherName: str(e.otherName, 80),
+    otherUsername: str(e.otherUsername, 40), mine: !!e.mine,
+    preview: str(e.preview, 300),
+    at: (typeof e.at === "string" && !isNaN(Date.parse(e.at))) ? e.at : "",
+    starredAt: (typeof e.starredAt === "string" && !isNaN(Date.parse(e.starredAt)))
+      ? e.starredAt : new Date().toISOString(),
+    localOnly: !!e.localOnly };
+}
+function loadStarredMsgs(){
+  try {
+    var v = JSON.parse(safeStorage.getItem(starredKey()) || "[]");
+    var seen = {};
+    state.starredMsgs = (Array.isArray(v) ? v : []).map(cleanStarredEntry)
+      .filter(function(e){ if (!e || seen[e.id]) return false; seen[e.id] = true; return true; })
+      .slice(0, STARRED_MAX);
+  } catch(err){ state.starredMsgs = []; }
+}
+function persistStarredMsgs(){
+  try { safeStorage.setItem(starredKey(), JSON.stringify(state.starredMsgs)); return true; }
+  catch(err){ return false; }
+}
+function isStarredMsg(id){
+  return state.starredMsgs.some(function(e){ return e.id === String(id); });
+}
+function toggleStarMsg(id){
+  if (!state.activeConv || !state.me) return;
+  id = String(id);
+  if (isStarredMsg(id)){ unstarMsg(id); return; }
+  var m = state.messages.find(function(x){ return String(x.id) === id; });
+  if (!m || isMsgMarker(m.body)) return;
+  if (state.starredMsgs.length >= STARRED_MAX){
+    state.msgNote = "";
+    state.chatsError = "Your Starred list is full (" + STARRED_MAX + ") — unstar an old one in Chats → ⭐ first.";
+    render(); return;
+  }
+  var other = state.activeConv.other || {};
+  var preview = msgPreview(m.body);
+  if (preview.length > 300) preview = preview.slice(0, 300) + "…";
+  state.starredMsgs = [{ id: id, convId: String(state.activeConv.id || ""),
+    otherId: String(other.id || ""), otherName: String(other.display_name || other.username || "Chat"),
+    otherUsername: String(other.username || ""), mine: m.sender_id === state.me.id,
+    preview: preview, at: m.created_at || "", starredAt: new Date().toISOString(),
+    localOnly: !!state.activeConv.local_only }].concat(state.starredMsgs);
+  state.chatsError = "";
+  state.msgNote = persistStarredMsgs()
+    ? "⭐ Starred — find it any time in Chats → ⭐ Starred messages."
+    : "⭐ Starred for now, but this device could not save it (storage full?) — it will not stick after you close Linkup.";
+  render();
+}
+function unstarMsg(id){
+  id = String(id);
+  state.starredMsgs = state.starredMsgs.filter(function(e){ return e.id !== id; });
+  var ok = persistStarredMsgs();
+  if (state.tab === "starred"){
+    state.starredNote = ok ? "⭐ Removed from your Starred messages."
+      : "Removed for now, but this device could not save the change (storage full?).";
+  } else if (state.activeConv){
+    state.chatsError = "";
+    state.msgNote = ok ? "⭐ Removed from your Starred messages."
+      : "Removed for now, but this device could not save the change (storage full?).";
+  }
+  render();
+}
+function starredVisible(){
+  var q = state.starredSearch.trim().toLowerCase();
+  if (!q) return state.starredMsgs;
+  return state.starredMsgs.filter(function(e){
+    return (e.preview + " " + e.otherName + " @" + e.otherUsername + " "
+      + (e.mine ? "you" : e.otherName)).toLowerCase().indexOf(q) > -1;
+  });
+}
+function starredHtml(){
+  var list = starredVisible();
+  var h = '<div class="topbar"><button class="back-btn" data-action="back-chats-list">‹ Chats</button><h1>Starred ⭐</h1><span></span></div>';
+  if (state.starredNote) h += '<p class="note" style="text-align:center">' + esc(state.starredNote) + '</p>';
+  if (!state.starredMsgs.length){
+    h += '<p class="empty">Nothing starred yet ⭐<br>Tap <b>⭐ Star</b> under any message in a chat and it will wait for you here — '
+      + 'the address, the account number, that one message you keep scrolling back for.</p>';
+    return h;
+  }
+  h += '<input class="search" id="starred-search" placeholder="Search your starred messages…" value="' + esc(state.starredSearch) + '">'
+    + '<p class="note" style="text-align:center;padding:0 16px 10px">'
+    + state.starredMsgs.length + (state.starredMsgs.length === 1 ? " starred message" : " starred messages")
+    + ' · newest starred first · private, on this device'
+    + (state.starredLoading ? ' · checking for edits…' : '') + '</p>';
+  if (!list.length)
+    h += '<p class="empty">No starred message matches “' + esc(state.starredSearch.trim()) + '” ⭐<br>Try another word, or clear the search.</p>';
+  h += list.map(function(e){
+    var live = state.starredLive && (e.id in state.starredLive) ? state.starredLive[e.id] : undefined;
+    var gone = live === null;
+    var who = e.mine ? "You" : (e.otherName || "Them");
+    var chatWith = e.otherUsername ? "@" + e.otherUsername : (e.otherName || "chat");
+    return '<div class="starred-card"><div class="starred-who"><span>⭐ ' + esc(who) + '</span>'
+      + '<span class="post-meta">in your chat with ' + esc(chatWith)
+      + (e.at ? ' · ' + timeAgo(e.at) + ' ago' : '')
+      + (e.localOnly ? ' · on this device' : '') + '</span></div>'
+      + (gone
+          ? '<p class="starred-gone">This message was deleted or is no longer available, so its text is not shown. You can unstar it below.</p>'
+          : '<p class="starred-text">' + esc(typeof live === "string" ? live : e.preview) + '</p>')
+      + '<div class="starred-tools">'
+      + (gone ? '' : '<button class="starred-open" data-action="starred-open" data-id="' + esc(e.id) + '">💬 Open chat</button>')
+      + '<button data-action="starred-unstar" data-id="' + esc(e.id) + '" aria-label="Remove from Starred messages">⭐ Unstar</button>'
+      + '</div></div>';
+  }).join("");
+  return h;
+}
+async function refreshStarredLive(){
+  var serverIds = state.starredMsgs
+    .filter(function(e){ return !e.localOnly && e.id.indexOf("local-") !== 0; })
+    .map(function(e){ return e.id; });
+  if (!serverIds.length){ state.starredLive = {}; return; }
+  state.starredLoading = true;
+  if (state.tab === "starred") render();
+  var res = await sb.from("messages").select("id,body").in("id", serverIds);
+  state.starredLoading = false;
+  if (res.error){
+    state.starredLive = null;
+    state.starredNote = "Could not check for edits just now — showing your starred messages as saved on this device.";
+  } else {
+    var live = {};
+    serverIds.forEach(function(id){ live[id] = null; });
+    (res.data || []).forEach(function(r){
+      if (!isMsgMarker(r.body)){
+        var pv = msgPreview(r.body);
+        live[String(r.id)] = pv.length > 300 ? pv.slice(0, 300) + "…" : pv;
+      }
+    });
+    state.starredLive = live;
+  }
+  if (state.tab === "starred") render();
+}
+function openStarred(){
+  state.tab = "starred"; state.activeConv = null; state.starredNote = "";
+  render(); refreshStarredLive();
+}
+async function openStarredMsg(id){
+  var e = state.starredMsgs.find(function(x){ return x.id === String(id); });
+  if (!e) return;
+  state.tab = "chats"; state.activeConv = null; render();
+  var list = await loadConversations();
+  var conv = list.find(function(c){ return String(c.id) === e.convId; })
+    || (e.otherId ? list.find(function(c){ return c.other && String(c.other.id) === e.otherId; }) : null);
+  if (conv){
+    await openConversation(conv);
+  } else if (e.otherId){
+    await openWith(e.otherId);
+  }
+  if (state.activeConv){
+    setTimeout(function(){ jumpToMessage(e.id); }, 90);
+  } else {
+    state.tab = "starred";
+    state.starredNote = "That chat could not be opened just now — check your connection and tap Open chat again.";
+    render();
+  }
+}
+
 /* ---------- Read receipts + unread badges ✓✓💬 ----------
    Your messages show ✓ (sent) until the other person opens the
    chat, then blue ✓✓, with a "✓✓ Seen" line under your last
@@ -5356,6 +5551,7 @@ function profileHtml(){
       + '<button class="menu-row" data-action="note-open"><span>💭 My note</span><span class="post-meta">'+(myNote() ? esc(parseNote(myNote().body).text) + ' ›' : 'Share a thought ›')+'</span></button>'
       + '<label class="menu-row" for="cover-input" style="cursor:pointer"><span>🖼️ Cover photo</span><span class="post-meta">'+(cover ? "Change ›" : "Add ›")+'</span></label>'
       + '<button class="menu-row" data-action="open-saved"><span>🔖 Saved Posts</span><span class="post-meta">'+state.savedIds.length+' ›</span></button>'
+      + '<button class="menu-row" data-action="open-starred"><span>⭐ Starred Messages</span><span class="post-meta">'+state.starredMsgs.length+' ›</span></button>'
       + '<button class="menu-row" data-action="open-close-feed"><span>⭐ Close Friends</span><span class="post-meta">'+state.closeIds.length+(state.closeIds.length===1?' person':' people')+' · Feed tab ›</span></button>'
       + '<div class="menu-row"><span>⚙️ Settings</span><span class="post-meta">Phase 2</span></div>'
       + '<div class="menu-row"><span>🛡️ Privacy &amp; Security</span><span class="post-meta">Phase 2</span></div>'
@@ -5406,7 +5602,7 @@ async function saveProfile(){
 /* ---------- App flow ---------- */
 function enterApp(){
   state.tab = "feed"; /* Feed first, like Instagram */
-  loadSavedIds(); loadCloseIds(); loadFeedMode(); loadTheme(); loadStorySeen(); loadDrafts(); readSharedPostParam(); render();
+  loadSavedIds(); loadCloseIds(); loadStarredMsgs(); loadFeedMode(); loadTheme(); loadStorySeen(); loadDrafts(); readSharedPostParam(); render();
   loadBerrySuggestion(); loadFeed().then(maybeOpenSharedPost); loadStories(); loadNotes(); loadNotifications(); loadFollowingIds(); loadChatUnread(); loadMyCover();
   if (feedChannel) sb.removeChannel(feedChannel);
   feedChannel = sb.channel("feed-live")
@@ -5647,6 +5843,14 @@ app.addEventListener("click", function(e){
     var curPin = pinnedMsg();
     if (curPin) togglePinMsg(curPin.target);
   }
+  else if (action === "msg-star"){
+    state.msgDraft = val("msg-input") || state.msgDraft;
+    toggleStarMsg(id);
+  }
+  else if (action === "open-starred") openStarred();
+  else if (action === "back-chats-list"){ state.tab = "chats"; state.activeConv = null; render(); loadConversations().then(render); }
+  else if (action === "starred-open") openStarredMsg(id);
+  else if (action === "starred-unstar") unstarMsg(id);
   else if (action === "msg-forward") startForward(id);
   else if (action === "msg-forward-cancel"){
     if (!state.msgFwdBusy){ state.msgDraft = val("msg-input") || state.msgDraft; state.msgFwdId = null; render(); }
@@ -5723,6 +5927,9 @@ app.addEventListener("input", function(e){
     clearTimeout(exploreTimer);
     var qv = e.target.value;
     exploreTimer = setTimeout(function(){ runExplore(qv); }, 350);
+  }
+  if (e.target.id === "starred-search"){
+    state.starredSearch = e.target.value; render(); refocus("starred-search"); return;
   }
   if (e.target.id === "chat-search"){
     state.chatSearch = e.target.value;
