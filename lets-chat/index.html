@@ -518,6 +518,19 @@ html[data-theme="light"] .note-prompt{background:rgba(0,0,0,.05);border-color:rg
 .cmt-react-btn:disabled{opacity:.5}
 .cmt-react-error{font-size:13px;color:#ff8fa3;margin:0}
 html[data-theme="light"] .cmt-react-btn{background:rgba(0,0,0,.04);border-color:rgba(0,0,0,.09)}
+/* ---------- Comment replies ↩️💬 ---------- */
+.cmt-tools{display:flex;align-items:center;gap:10px;margin-top:7px;flex-wrap:wrap}
+.cmt-reply-btn{font-size:12.5px;font-weight:750;color:var(--muted);padding:3px 10px;border-radius:999px;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.09);min-height:28px}
+.cmt-reply-btn:hover{color:#fff;border-color:rgba(232,54,79,.6)}
+.cmt-reply-count{font-size:12px;color:var(--muted);font-weight:700}
+.comment-reply{margin-left:36px;border-left:3px solid rgba(232,54,79,.55)}
+.cmt-reply-to{display:block;font-size:12px;color:#ff8fa3;font-weight:700;margin-bottom:2px}
+.cmt-reply-banner{display:flex;align-items:center;gap:8px;background:rgba(232,54,79,.12);border:1px solid rgba(232,54,79,.45);border-radius:14px;padding:8px 12px;font-size:13px;font-weight:650}
+.cmt-reply-banner .grow{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cmt-reply-cancel{font-weight:800;color:#ff8fa3;padding:2px 8px;min-height:28px}
+html[data-theme="light"] .cmt-reply-btn{background:rgba(0,0,0,.04);border-color:rgba(0,0,0,.09)}
+html[data-theme="light"] .cmt-reply-btn:hover{color:#16161f}
+@media (max-width:380px){.comment-reply{margin-left:20px}}
 </style>
 </head>
 <body>
@@ -741,7 +754,7 @@ var state = {
   authForm: { username: "", email: "" },
   tab: "feed",
   posts: [], feedLoading: true, feedError: "", openComments: null, comments: {},
-  commentDraft: "", commentReacting: {}, commentReactError: "",
+  commentDraft: "", commentReacting: {}, commentReactError: "", commentReplyTo: null,
   berry: null, berryFollowing: false, berryFollowedFromCard: false, berryDismissed: false, berryBusy: false,
   people: [], peopleFollowing: {}, peopleLoading: true, peopleError: "", peopleSearch: "",
   conversations: [], localConvs: [], chatsLoading: true, chatsError: "", chatSearch: "", chatPeople: [], chatUnread: 0,
@@ -1450,6 +1463,52 @@ function commentReaction(body){
   return m ? { target: m[1], rid: m[2] } : null;
 }
 function isMarkerComment(body){ return voteIndex(body) > -1 || !!reactionId(body) || !!commentReaction(body); }
+/* ---------- Comment replies ↩️💬 ----------
+   Tap ↩️ Reply under any comment and your answer nests under it
+   for everyone. A reply is a real comment whose body ends with a
+   hidden marker on its own line: [[LINKUP_CMT_REPLY:<parentId>]]
+   (same no-schema-change pattern as comment reactions). The
+   marker needs the newline before it, and the comment box is
+   single-line, so typing the marker yourself stays plain text.
+   Replies to replies join the same thread (one level deep, like
+   Instagram) and say who they are answering. A reply whose parent
+   is gone shows as a normal comment — nothing is lost. */
+function commentReplyParent(body){
+  var m = String(body || "").match(/\n\[\[LINKUP_CMT_REPLY:([A-Za-z0-9-]{1,80})\]\]\s*$/);
+  return m ? m[1] : null;
+}
+function cleanCommentBody(body){
+  return String(body || "").replace(/\n\[\[LINKUP_CMT_REPLY:[A-Za-z0-9-]{1,80}\]\]\s*$/, "");
+}
+function threadedComments(rows){
+  var real = (rows || []).filter(function(c){ return !isMarkerComment(c.body); });
+  var byId = {};
+  real.forEach(function(c){ byId[String(c.id)] = c; });
+  function rootOf(c){
+    var seen = {}, cur = c;
+    seen[String(c.id)] = 1;
+    while (true){
+      var parent = commentReplyParent(cur.body);
+      if (!parent || !byId[parent]) return cur;
+      if (seen[parent]) return c; /* cycle/self-parent: stand alone */
+      seen[parent] = 1;
+      cur = byId[parent];
+    }
+  }
+  var threads = [], byRoot = {};
+  real.forEach(function(c){
+    if (rootOf(c) === c){
+      var t = { comment: c, replies: [] };
+      threads.push(t); byRoot[String(c.id)] = t;
+    }
+  });
+  real.forEach(function(c){
+    var root = rootOf(c);
+    if (root !== c && byRoot[String(root.id)])
+      byRoot[String(root.id)].replies.push({ comment: c, parent: byId[commentReplyParent(c.body)] || root });
+  });
+  return threads;
+}
 function reactionEmoji(id){
   var r = REACTIONS.find(function(x){ return x.id === id; });
   return r ? r.emoji : "❤️";
@@ -1665,6 +1724,51 @@ async function toggleCommentReaction(postId, commentId, rid){
     state.commentReactError = "That reaction did not save — check your connection and tap again. Nothing was faked.";
   }
   render();
+}
+function commentCardHtml(post, c, rows, parent, replyCount){
+  var a = c.author || {};
+  return '<div class="comment' + (parent ? ' comment-reply' : '') + '">'
+    + (a.id
+      ? '<button class="author-link comment-author" data-action="view-profile" data-id="'+a.id+'" aria-label="View @'+esc(a.username||"")+' profile">'+avatarHtml(a,"sm")+'<b>'+displayName(a)+badge(a,14)+'</b></button>'
+      : avatarHtml(a,"sm")+'<b>'+displayName(a)+badge(a,14)+'</b>')
+    + '<div class="grow">'
+    + (parent && parent.author ? '<span class="cmt-reply-to">↩️ replying to @'+esc(parent.author.username || "")+'</span>' : '')
+    + '<p>'+richText(cleanCommentBody(c.body))+'</p>'
+    + commentReactionsHtml(post, c, rows)
+    + '<div class="cmt-tools"><button class="cmt-reply-btn" data-action="comment-reply" data-id="'+post.id+'" data-comment="'+c.id+'" aria-label="Reply to @'+esc(a.username||"")+' comment">↩️ Reply</button>'
+    + (replyCount ? '<span class="cmt-reply-count">💬 '+replyCount+' '+(replyCount === 1 ? "reply" : "replies")+'</span>' : '')
+    + '</div></div></div>';
+}
+function commentsThreadHtml(post, rows){
+  var threads = threadedComments(rows);
+  var h = (threads.length ? '<p class="comments-hint">💬 Tap ↩️ Reply under a comment to answer it, or an emoji to react</p>' : '');
+  threads.forEach(function(t){
+    h += commentCardHtml(post, t.comment, rows, null, t.replies.length);
+    t.replies.forEach(function(r){ h += commentCardHtml(post, r.comment, rows, r.parent, 0); });
+  });
+  return h;
+}
+function startCommentReply(postId, commentId){
+  var rows = state.comments[postId] || [];
+  var target = rows.find(function(c){ return String(c.id) === String(commentId) && !isMarkerComment(c.body); });
+  if (!target) return;
+  var draftEl = document.getElementById("comment-input");
+  if (draftEl) state.commentDraft = draftEl.value;
+  var a = target.author || {};
+  state.commentReplyTo = { postId: String(postId), commentId: String(commentId),
+    username: a.username || "someone", name: a.display_name || a.username || "Someone",
+    snippet: cleanCommentBody(target.body).slice(0, 60) };
+  render();
+  var el = document.getElementById("comment-input");
+  if (el) el.focus();
+}
+function cancelCommentReply(){
+  var draftEl = document.getElementById("comment-input");
+  if (draftEl) state.commentDraft = draftEl.value;
+  state.commentReplyTo = null;
+  render();
+  var el = document.getElementById("comment-input");
+  if (el) el.focus();
 }
 /* ---------- Stories ✨ (24 hours) ----------
    A story is a real post whose body ends with a hidden marker
@@ -2589,18 +2693,16 @@ function postHtml(post, rank){
     + '</div>';
   if (state.openComments === post.id){
     var cmtRows = state.comments[post.id] || [];
-    var realCmts = cmtRows.filter(function(c){ return !isMarkerComment(c.body); });
+    var replyTo = (state.commentReplyTo && String(state.commentReplyTo.postId) === String(post.id)) ? state.commentReplyTo : null;
     s += '<div class="comments">'
-    + (realCmts.length ? '<p class="comments-hint">💬 Tap an emoji under a comment to react to it</p>' : '')
-    + realCmts.map(function(c){
-      return '<div class="comment">'
-        + (c.author && c.author.id
-          ? '<button class="author-link comment-author" data-action="view-profile" data-id="'+c.author.id+'" aria-label="View @'+esc(c.author.username||"")+' profile">'+avatarHtml(c.author,"sm")+'<b>'+displayName(c.author)+badge(c.author,14)+'</b></button>'
-          : avatarHtml(c.author,"sm")+'<b>'+displayName(c.author)+badge(c.author,14)+'</b>')
-        + '<div class="grow"><p>'+richText(c.body)+'</p>' + commentReactionsHtml(post, c, cmtRows) + '</div></div>';
-    }).join("")
+    + commentsThreadHtml(post, cmtRows)
     + (state.commentReactError ? '<p class="cmt-react-error">'+esc(state.commentReactError)+'</p>' : '')
-    + '<div class="comment-form"><input id="comment-input" placeholder="Write a comment… (@ to mention)" maxlength="1000" value="'+esc(state.commentDraft)+'">'
+    + (replyTo ? '<div class="cmt-reply-banner"><span class="grow">↩️ Replying to @'+esc(replyTo.username)
+        + (replyTo.snippet ? ' — “'+esc(replyTo.snippet)+'”' : '') + '</span>'
+        + '<button class="cmt-reply-cancel" data-action="comment-reply-cancel" aria-label="Cancel reply">✕ Cancel</button></div>' : '')
+    + '<div class="comment-form"><input id="comment-input" placeholder="'
+    + (replyTo ? 'Reply to @'+esc(replyTo.username)+'… (@ to mention)' : 'Write a comment… (@ to mention)')
+    + '" maxlength="1000" value="'+esc(state.commentDraft)+'">'
     + '<button class="send-btn" data-action="add-comment" data-id="'+post.id+'">Send</button></div></div>';
   }
   return s + '</article>';
@@ -2908,7 +3010,9 @@ async function loadNotifications(){
     sb.from("post_comments").select("id,post_id,body").eq("author_id", state.me.id)
       .order("created_at", { ascending: false }).limit(100),
     sb.from("post_comments").select("post_id,author_id,body,created_at").neq("author_id", state.me.id)
-      .ilike("body", "LINKUP_CMT_REACT").order("created_at", { ascending: false }).limit(50)];
+      .ilike("body", "LINKUP_CMT_REACT").order("created_at", { ascending: false }).limit(50),
+    sb.from("post_comments").select("post_id,author_id,body,created_at").neq("author_id", state.me.id)
+      .ilike("body", "LINKUP_CMT_REPLY").order("created_at", { ascending: false }).limit(50)];
   if (ids.length){
     jobs.push(sb.from("post_likes").select("post_id,user_id,created_at").in("post_id", ids)
       .neq("user_id", state.me.id).order("created_at", { ascending: false }).limit(30));
@@ -2916,8 +3020,8 @@ async function loadNotifications(){
       .neq("author_id", state.me.id).order("created_at", { ascending: false }).limit(30));
   }
   var res = await Promise.all(jobs);
-  var follows = res[0].data || [], likes = ids.length ? (res[9].data || []) : [],
-      comments = ids.length ? (res[10].data || []) : [];
+  var follows = res[0].data || [], likes = ids.length ? (res[10].data || []) : [],
+      comments = ids.length ? (res[11].data || []) : [];
   var mentionPosts = ((res[4] || {}).data || []).filter(function(r){
     return !isStoryPost(r) && !isChatImagePost(r) && mentionsMe(cleanBody(r.body)); });
   var mentionComments = ((res[5] || {}).data || []).filter(function(r){
@@ -2955,6 +3059,11 @@ async function loadNotifications(){
       postId: myComments[cr.target].post_id, snippet: myComments[cr.target].body });
   });
   cmtReacts.forEach(function(r){ actorIds[r.author_id] = 1; });
+  var cmtReplies = ((res[9] || {}).data || []).filter(function(r){
+    var parent = commentReplyParent(r.body);
+    return parent && (parent in myComments);
+  });
+  cmtReplies.forEach(function(r){ actorIds[r.author_id] = 1; });
   /* jobs order: follows, myMsgs, msgReacts, quotes, [likes, comments] */
   var quoteReposts = (res[3] || {}).data || [];
   quoteReposts = quoteReposts.filter(function(r){
@@ -2980,22 +3089,28 @@ async function loadNotifications(){
     else if (commentReaction(r.body)) { /* comment reactions notify the comment author below, not the post author */ }
     else if (reactionId(r.body)) events.push({ kind: myStories[r.post_id] ? "story" : "comment", icon: reactionEmoji(reactionId(r.body)), actor: actors[r.author_id],
       at: r.created_at, postId: r.post_id, text: "reacted " + reactionEmoji(reactionId(r.body)) + (myStories[r.post_id] ? " to your story" : " to your post"), snippet: snippet(myPosts[r.post_id]) });
+    else if (commentReplyParent(r.body) && (commentReplyParent(r.body) in myComments)) { /* replies to your comment notify below, not twice */ }
     else events.push({ kind: myStories[r.post_id] ? "story" : "comment", icon: "💬", actor: actors[r.author_id],
-      at: r.created_at, postId: r.post_id, text: myStories[r.post_id] ? "commented on your story" : "commented on your post", snippet: snippet(r.body) }); });
+      at: r.created_at, postId: r.post_id, text: myStories[r.post_id] ? "commented on your story" : "commented on your post", snippet: snippet(cleanCommentBody(r.body)) }); });
   follows.forEach(function(r){ if (actors[r.follower_id]) events.push({ kind: "follow", icon: "👥", actor: actors[r.follower_id],
     at: r.created_at, postId: null, text: "started following you", snippet: "" }); });
   quoteReposts.forEach(function(r){ if (actors[r.author_id]) events.push({ kind: "comment", icon: "🔁", actor: actors[r.author_id],
     at: r.created_at, postId: r.id, text: "reposted your post", snippet: snippet(cleanBody(r.body) || myPosts[parseQuote(r.body).origId]) }); });
   mentionPosts.forEach(function(r){ if (actors[r.author_id]) events.push({ kind: "comment", icon: "📣", actor: actors[r.author_id],
     at: r.created_at, postId: r.id, text: "mentioned you in a post", snippet: snippet(cleanBody(r.body)) }); });
-  mentionComments.forEach(function(r){ if (actors[r.author_id]) events.push({ kind: "comment", icon: "📣", actor: actors[r.author_id],
-    at: r.created_at, postId: r.post_id, text: "mentioned you in a comment", snippet: snippet(r.body) }); });
+  mentionComments.forEach(function(r){ if (actors[r.author_id]
+      && !(commentReplyParent(r.body) && (commentReplyParent(r.body) in myComments)))
+    events.push({ kind: "comment", icon: "📣", actor: actors[r.author_id],
+    at: r.created_at, postId: r.post_id, text: "mentioned you in a comment", snippet: snippet(cleanCommentBody(r.body)) }); });
   msgReacts.forEach(function(r){ if (actors[r.sender_id]) events.push({ kind: "msgreact", icon: reactionEmoji(r.rid),
     actor: actors[r.sender_id], at: r.at, postId: null,
     text: "reacted " + reactionEmoji(r.rid) + " to your message", snippet: snippet(msgPreview(r.snippet)) }); });
   cmtReacts.forEach(function(r){ if (actors[r.author_id]) events.push({ kind: "comment", icon: reactionEmoji(r.rid),
     actor: actors[r.author_id], at: r.at, postId: r.postId,
-    text: "reacted " + reactionEmoji(r.rid) + " to your comment", snippet: snippet(r.snippet) }); });
+    text: "reacted " + reactionEmoji(r.rid) + " to your comment", snippet: snippet(cleanCommentBody(r.snippet)) }); });
+  cmtReplies.forEach(function(r){ if (actors[r.author_id]) events.push({ kind: "comment", icon: "↩️",
+    actor: actors[r.author_id], at: r.created_at, postId: r.post_id,
+    text: "replied to your comment", snippet: snippet(cleanCommentBody(r.body)) }); });
   msgReplies.forEach(function(r){ if (actors[r.sender_id]) events.push({ kind: "msgreact", icon: "↩️",
     actor: actors[r.sender_id], at: r.created_at, postId: null,
     text: "replied to your message", snippet: snippet(msgPreview(r.body)) }); });
@@ -3013,7 +3128,7 @@ function alertsHtml(){
   var h = '<div class="topbar"><button class="back-btn" data-action="back-feed">‹ Feed</button><h1>Notifications</h1><span></span></div>';
   if (state.notifError) h += '<p class="note">' + esc(state.notifError) + '</p>';
   if (state.notifLoading && !state.notifications.length) h += '<p class="empty loading-state">Loading notifications…</p>';
-  else if (!state.notifications.length) h += '<p class="empty">Nothing yet 🔔<br>When someone likes, reacts to, comments on, reposts or mentions you (@'+esc(state.me.username)+'), or follows you, it shows up here.</p>';
+  else if (!state.notifications.length) h += '<p class="empty">Nothing yet 🔔<br>When someone likes, reacts to, comments on, replies to your comment, reposts or mentions you (@'+esc(state.me.username)+'), or follows you, it shows up here.</p>';
   h += state.notifications.map(function(e){
     var isNew = !state.notifSeenBefore || new Date(e.at) > new Date(state.notifSeenBefore);
     return '<button class="notif-row" data-action="notif-open" data-kind="'+e.kind+'" data-id="'+(e.postId || e.actor.id)+'">'
@@ -3385,8 +3500,8 @@ async function toggleLike(id){
   else await sb.from("post_likes").insert({ post_id: id, user_id: state.me.id });
 }
 async function showComments(id){
-  if (state.openComments === id){ state.openComments = null; state.commentDraft = ""; state.commentReactError = ""; render(); return; }
-  state.openComments = id; state.commentDraft = ""; state.commentReactError = ""; render();
+  if (state.openComments === id){ state.openComments = null; state.commentDraft = ""; state.commentReactError = ""; state.commentReplyTo = null; render(); return; }
+  state.openComments = id; state.commentDraft = ""; state.commentReactError = ""; state.commentReplyTo = null; render();
   if (String(id).indexOf("local-") === 0) return;
   var res = await sb.from("post_comments").select("*, author:profiles!post_comments_author_id_fkey(*)")
     .eq("post_id", id).order("created_at", { ascending: true });
@@ -3397,12 +3512,15 @@ async function addComment(id){
   var body = val("comment-input").trim(); if (!body) return;
   state.commentDraft = "";
   if (isMarkerComment(body)) body = body + " "; /* typed markers stay plain text, never fake votes/reactions */
+  var replyTo = (state.commentReplyTo && String(state.commentReplyTo.postId) === String(id)) ? state.commentReplyTo : null;
+  state.commentReplyTo = null;
+  if (replyTo) body = body + "\n[[LINKUP_CMT_REPLY:" + replyTo.commentId + "]]";
   var res = String(id).indexOf("local-") === 0
     ? { error: { message: "local post" } }
     : await sb.from("post_comments").insert({ post_id: id, author_id: state.me.id, body: body });
   if (res.error){
     state.comments[id] = (state.comments[id] || []).concat([
-      { id: "local-" + Date.now(), body: body, author: state.me, created_at: new Date().toISOString() }]);
+      { id: "local-" + Date.now(), body: body, author: state.me, author_id: state.me.id, created_at: new Date().toISOString() }]);
     [state.posts, state.viewPosts, state.savedPosts, state.myPosts].forEach(function(list){
       var post = list.find(function(x){ return x.id === id; });
       if (post) post.comment_count++;
@@ -4960,6 +5078,8 @@ app.addEventListener("click", function(e){
   else if (action === "comments") showComments(id);
   else if (action === "add-comment") addComment(id);
   else if (action === "comment-react") toggleCommentReaction(id, btn.getAttribute("data-comment"), btn.getAttribute("data-react"));
+  else if (action === "comment-reply") startCommentReply(id, btn.getAttribute("data-comment"));
+  else if (action === "comment-reply-cancel") cancelCommentReply();
   else if (action === "dismiss-berry"){
     state.berryDismissed = true;
     safeStorage.setItem("lets-chat:dismissed-berry-suggestion:" + state.me.id, "1"); render();
