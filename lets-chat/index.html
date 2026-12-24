@@ -599,6 +599,11 @@ html[data-theme="light"] .wallpaper-swatch.wp-none{background:rgba(0,0,0,.05);bo
 .starred-tools .starred-open{background:linear-gradient(90deg,rgba(217,119,6,.95),rgba(234,179,8,.95));border-color:transparent;color:#fff}
 html[data-theme="light"] .starred-tools button{background:rgba(0,0,0,.05);border-color:rgba(0,0,0,.1)}
 html[data-theme="light"] .starred-tools .starred-open{color:#fff}
+/* ---------- Search messages 🔎💬 ---------- */
+.msgsearch-card{margin:0 16px 12px;padding:14px 15px;border-radius:18px;background:var(--card);border:1px solid rgba(155,48,255,.45);box-shadow:var(--shadow);animation:rise .35s ease both}
+.msgsearch-mark{background:rgba(250,204,21,.85);color:#1a1200;border-radius:4px;padding:0 2px}
+.starred-tools .msgsearch-open{background:linear-gradient(90deg,rgba(155,48,255,.95),rgba(217,70,239,.95));border-color:transparent;color:#fff}
+html[data-theme="light"] .starred-tools .msgsearch-open{color:#fff}
 </style>
 </head>
 <body>
@@ -869,7 +874,10 @@ var state = {
   pendingMsgDraft: "",
   drafts: [], draftsOpen: false, draftsLoaded: false, draftDeleteArmId: null, draftNote: "",
   starredMsgs: [], starredSearch: "", starredNote: "", starredLoading: false, starredLive: null,
-  chatWallpapers: {}, wallpaperOpen: false, wallpaperScope: "chat"
+  chatWallpapers: {}, wallpaperOpen: false, wallpaperScope: "chat",
+  msgSearchQuery: "", msgSearchResults: [], msgSearchTotal: 0,
+  msgSearchScanned: 0, msgSearchLoading: false, msgSearchError: "",
+  msgSearchSearched: false
 };
 var feedChannel = null, msgChannel = null, badgeSeq = 0;
 
@@ -2577,7 +2585,8 @@ function render(){
   if (!state.me){ app.innerHTML = authHtml(); return; }
   if (state.tab === "person"){ app.innerHTML = '<main class="screen">' + personHtml() + '</main>' + navHtml(); return; }
   if (state.tab === "chats" && state.activeConv){ app.innerHTML = conversationHtml(); scrollMessages(); return; } /* no bottom nav in a chat: it covered the message box + send button */
-  var body = state.tab === "starred" ? starredHtml()
+  var body = state.tab === "msgsearch" ? msgSearchHtml()
+    : state.tab === "starred" ? starredHtml()
     : state.tab === "saved" ? savedHtml()
     : state.tab === "explore" ? exploreHtml()
     : state.tab === "alerts" ? alertsHtml()
@@ -4035,9 +4044,11 @@ async function loadConversations(){
 }
 function chatsHtml(){
   var h = '<div class="topbar"><h1><span class="lets">Link</span><span class="chat">up</span></h1>'
+    + '<div class="top-actions">'
+    + '<button class="bell-btn" data-action="open-msgsearch" aria-label="Search messages">🔎</button>'
     + '<button class="bell-btn" data-action="open-starred" aria-label="Starred messages">⭐'
     + (state.starredMsgs.length ? '<span class="bell-count">'+(state.starredMsgs.length > 99 ? "99+" : state.starredMsgs.length)+'</span>' : '')
-    + '</button></div>'
+    + '</button></div></div>'
     + '<input class="search" id="chat-search" placeholder="Search people to message…" value="'+esc(state.chatSearch)+'">';
   h += state.chatPeople.map(function(p){
     return '<button class="chat-row" data-action="open-with" data-id="'+p.id+'">'+avatarHtml(p)
@@ -5538,6 +5549,162 @@ async function openStarredMsg(id){
   }
 }
 
+/* ---------- Search messages 🔎💬 ----------
+   Chats -> 🔎 (or Profile -> 🔎 Search Messages): type a word
+   and Linkup searches the real text of your messages across
+   every chat -- message text plus picture/voice captions --
+   newest first, with the match highlighted. Tap a result to
+   open that chat with the message flashing. It searches your
+   latest 500 online messages plus chats kept on this device;
+   marker rows (reactions, seen receipts, pins) never match,
+   and the screen says how many messages it searched. No
+   schema change, nothing stored. */
+var MSG_SEARCH_MAX_SCAN = 500, MSG_SEARCH_MAX_SHOW = 50;
+var msgSearchTimer = null, msgSearchSeq = 0, msgSearchReady = null;
+function msgSearchHighlight(text, q){
+  text = String(text || ""); q = String(q || "").trim();
+  if (!q) return esc(text);
+  var lower = text.toLowerCase(), needle = q.toLowerCase(), out = "", i = 0, at;
+  while ((at = lower.indexOf(needle, i)) > -1){
+    out += esc(text.slice(i, at))
+      + '<mark class="msgsearch-mark">' + esc(text.slice(at, at + needle.length)) + '</mark>';
+    i = at + needle.length;
+  }
+  return out + esc(text.slice(i));
+}
+function msgSearchEntry(m, conv){
+  var other = (conv && conv.other) || {};
+  var preview = msgPreview(m.body);
+  if (preview.length > 300) preview = preview.slice(0, 300) + "…";
+  return { id: String(m.id),
+    convId: String(m.conversation_id || (conv && conv.id) || ""),
+    otherId: String(other.id || ""),
+    otherName: String(other.display_name || other.username || "Chat"),
+    otherUsername: String(other.username || ""),
+    mine: m.sender_id === state.me.id, preview: preview,
+    at: m.created_at || "", localOnly: !!(conv && conv.local_only) };
+}
+function msgSearchHtml(){
+  var q = state.msgSearchQuery.trim();
+  var h = '<div class="topbar"><button class="back-btn" data-action="back-chats-list">‹ Chats</button><h1>Search 🔎</h1><span></span></div>'
+    + '<input class="search" id="msgsearch-input" placeholder="Search your messages…" value="' + esc(state.msgSearchQuery) + '">';
+  if (state.msgSearchError)
+    h += '<p class="note" style="text-align:center;padding:0 16px 10px">' + esc(state.msgSearchError) + '</p>';
+  if (q.length < 2){
+    h += '<p class="empty">Find any message 🔎💬<br>Type a word from it — the address, the account number, '
+      + 'that plan you made — and Linkup searches across all your chats. '
+      + 'Picture and voice-note captions count too.</p>';
+    return h;
+  }
+  if (state.msgSearchLoading){
+    h += '<p class="empty loading-state">Searching your chats…</p>';
+    return h;
+  }
+  if (!state.msgSearchSearched) return h;
+  h += '<p class="note" style="text-align:center;padding:0 16px 10px">'
+    + state.msgSearchTotal + (state.msgSearchTotal === 1 ? " match" : " matches")
+    + ' · searched your latest ' + state.msgSearchScanned
+    + (state.msgSearchScanned === 1 ? " message" : " messages")
+    + (state.msgSearchTotal > MSG_SEARCH_MAX_SHOW
+        ? ' · showing the newest ' + MSG_SEARCH_MAX_SHOW : '')
+    + '</p>';
+  if (!state.msgSearchResults.length){
+    h += '<p class="empty">No message matches “' + esc(q) + '” 🔎<br>'
+      + 'Try another word — search looks at message text and picture/voice captions, '
+      + 'in your latest ' + MSG_SEARCH_MAX_SCAN + ' online messages plus chats on this device.</p>';
+    return h;
+  }
+  h += state.msgSearchResults.map(function(e){
+    var who = e.mine ? "You" : (e.otherUsername ? "@" + e.otherUsername : e.otherName);
+    var chatWith = e.otherUsername ? "@" + e.otherUsername : e.otherName;
+    return '<div class="msgsearch-card"><div class="starred-who"><span>🔎 ' + esc(who) + '</span>'
+      + '<span class="post-meta">in your chat with ' + esc(chatWith)
+      + (e.at ? ' · ' + timeAgo(e.at) + ' ago' : '')
+      + (e.localOnly ? ' · on this device' : '')
+      + (isStarredMsg(e.id) ? ' · ⭐ starred' : '') + '</span></div>'
+      + '<p class="starred-text">' + msgSearchHighlight(e.preview, q) + '</p>'
+      + '<div class="starred-tools">'
+      + '<button class="msgsearch-open" data-action="msgsearch-open" data-id="' + esc(e.id) + '">💬 Open chat</button>'
+      + '</div></div>';
+  }).join("");
+  return h;
+}
+async function runMsgSearch(q){
+  q = String(q == null ? state.msgSearchQuery : q).trim();
+  var seq = ++msgSearchSeq;
+  if (q.length < 2){
+    state.msgSearchResults = []; state.msgSearchTotal = 0;
+    state.msgSearchScanned = 0; state.msgSearchSearched = false;
+    state.msgSearchLoading = false; state.msgSearchError = "";
+    if (state.tab === "msgsearch") render();
+    return;
+  }
+  var wasFocused = document.activeElement && document.activeElement.id === "msgsearch-input";
+  state.msgSearchLoading = true; state.msgSearchError = "";
+  if (state.tab === "msgsearch"){ render(); if (wasFocused) refocus("msgsearch-input"); }
+  if (msgSearchReady){ try { await msgSearchReady; } catch(err){} }
+  if (seq !== msgSearchSeq) return;
+  var needle = q.toLowerCase(), matches = [], scanned = 0, seen = {};
+  function consider(m, conv){
+    if (!m || isMsgMarker(m.body) || seen[String(m.id)]) return;
+    seen[String(m.id)] = true; scanned++;
+    var entry = msgSearchEntry(m, conv);
+    if (entry.preview.toLowerCase().indexOf(needle) > -1) matches.push(entry);
+  }
+  (state.localConvs || []).forEach(function(conv){
+    (conv.local_messages || []).forEach(function(m){ consider(m, conv); });
+  });
+  var serverConvs = (state.conversations || []).filter(function(c){ return !c.local_only; });
+  var ids = serverConvs.map(function(c){ return c.id; });
+  if (ids.length && !(state.session && state.session.local_only)){
+    var res = await sb.from("messages")
+      .select("id,conversation_id,sender_id,body,created_at")
+      .in("conversation_id", ids)
+      .order("created_at", { ascending: false }).limit(MSG_SEARCH_MAX_SCAN);
+    if (seq !== msgSearchSeq) return;
+    if (res.error){
+      state.msgSearchError = "Could not search your online chats just now — check your connection and try again."
+        + (matches.length ? " Showing matches from chats on this device only." : "");
+    } else {
+      var byId = {};
+      serverConvs.forEach(function(c){ byId[String(c.id)] = c; });
+      (res.data || []).forEach(function(m){ consider(m, byId[String(m.conversation_id)]); });
+    }
+  }
+  matches.sort(function(a, b){ return String(b.at).localeCompare(String(a.at)); });
+  state.msgSearchTotal = matches.length;
+  state.msgSearchResults = matches.slice(0, MSG_SEARCH_MAX_SHOW);
+  state.msgSearchScanned = scanned;
+  state.msgSearchSearched = true; state.msgSearchLoading = false;
+  if (state.tab === "msgsearch"){ render(); if (wasFocused) refocus("msgsearch-input"); }
+}
+function openMsgSearch(){
+  state.tab = "msgsearch"; state.activeConv = null; state.msgSearchError = "";
+  render(); refocus("msgsearch-input");
+  msgSearchReady = loadConversations();
+  if (state.msgSearchQuery.trim().length >= 2) runMsgSearch(state.msgSearchQuery);
+}
+async function openMsgSearchResult(id){
+  var e = state.msgSearchResults.find(function(x){ return x.id === String(id); });
+  if (!e) return;
+  state.tab = "chats"; state.activeConv = null; render();
+  var list = await loadConversations();
+  var conv = list.find(function(c){ return String(c.id) === e.convId; })
+    || (e.otherId ? list.find(function(c){ return c.other && String(c.other.id) === e.otherId; }) : null);
+  if (conv){
+    await openConversation(conv);
+  } else if (e.otherId){
+    await openWith(e.otherId);
+  }
+  if (state.activeConv){
+    setTimeout(function(){ jumpToMessage(e.id); }, 90);
+  } else {
+    state.tab = "msgsearch";
+    state.msgSearchError = "That chat could not be opened just now — check your connection and tap Open chat again.";
+    render();
+  }
+}
+
 /* ---------- Read receipts + unread badges ✓✓💬 ----------
    Your messages show ✓ (sent) until the other person opens the
    chat, then blue ✓✓, with a "✓✓ Seen" line under your last
@@ -5679,6 +5846,7 @@ function profileHtml(){
       + '<label class="menu-row" for="cover-input" style="cursor:pointer"><span>🖼️ Cover photo</span><span class="post-meta">'+(cover ? "Change ›" : "Add ›")+'</span></label>'
       + '<button class="menu-row" data-action="open-saved"><span>🔖 Saved Posts</span><span class="post-meta">'+state.savedIds.length+' ›</span></button>'
       + '<button class="menu-row" data-action="open-starred"><span>⭐ Starred Messages</span><span class="post-meta">'+state.starredMsgs.length+' ›</span></button>'
+      + '<button class="menu-row" data-action="open-msgsearch"><span>🔎 Search Messages</span><span class="post-meta">Find any message ›</span></button>'
       + '<button class="menu-row" data-action="open-close-feed"><span>⭐ Close Friends</span><span class="post-meta">'+state.closeIds.length+(state.closeIds.length===1?' person':' people')+' · Feed tab ›</span></button>'
       + '<div class="menu-row"><span>⚙️ Settings</span><span class="post-meta">Phase 2</span></div>'
       + '<div class="menu-row"><span>🛡️ Privacy &amp; Security</span><span class="post-meta">Phase 2</span></div>'
@@ -5975,6 +6143,8 @@ app.addEventListener("click", function(e){
     toggleStarMsg(id);
   }
   else if (action === "open-starred") openStarred();
+  else if (action === "open-msgsearch") openMsgSearch();
+  else if (action === "msgsearch-open") openMsgSearchResult(id);
   else if (action === "wallpaper-toggle"){
     state.msgDraft = val("msg-input") || state.msgDraft;
     state.wallpaperOpen = !state.wallpaperOpen; render();
@@ -6069,6 +6239,20 @@ app.addEventListener("input", function(e){
   }
   if (e.target.id === "starred-search"){
     state.starredSearch = e.target.value; render(); refocus("starred-search"); return;
+  }
+  if (e.target.id === "msgsearch-input"){
+    state.msgSearchQuery = e.target.value;
+    clearTimeout(msgSearchTimer);
+    if (e.target.value.trim().length < 2){
+      msgSearchSeq++;
+      state.msgSearchResults = []; state.msgSearchTotal = 0;
+      state.msgSearchScanned = 0; state.msgSearchSearched = false;
+      state.msgSearchLoading = false; state.msgSearchError = "";
+      render(); refocus("msgsearch-input"); return;
+    }
+    var mq = e.target.value;
+    msgSearchTimer = setTimeout(function(){ runMsgSearch(mq); }, 300);
+    return;
   }
   if (e.target.id === "chat-search"){
     state.chatSearch = e.target.value;
