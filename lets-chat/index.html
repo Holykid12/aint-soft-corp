@@ -558,6 +558,34 @@ html[data-theme="light"] .cmt-reply-btn:hover{color:#16161f}
 html[data-theme="light"] .close-badge{color:#92400e;background:rgba(250,204,21,.18)}
 html[data-theme="light"] .close-note{color:#92400e}
 html[data-theme="light"] .person-actions .close-person-btn{color:#92400e;background:rgba(250,204,21,.12)}
+/* ---------- Chat wallpapers 🎨💬 ---------- */
+.wallpaper-btn{width:42px;height:42px;border-radius:50%;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.09);font-size:19px;display:grid;place-items:center;flex-shrink:0}
+.wallpaper-btn.open{background:linear-gradient(135deg,#e8364f,#7b2ff7);border-color:transparent}
+html[data-theme="light"] .wallpaper-btn{background:rgba(0,0,0,.05);border-color:rgba(0,0,0,.07)}
+.wallpaper-panel{margin:12px 14px 2px;padding:14px;border-radius:18px;background:var(--card);border:1px solid rgba(232,54,79,.35);box-shadow:var(--shadow);animation:rise .3s ease both}
+.wallpaper-panel h3{font-size:15px;margin-bottom:4px}
+.wallpaper-panel .wp-hint{color:var(--muted);font-size:12.5px;line-height:1.5;margin-bottom:10px}
+.wp-scope{display:flex;gap:8px;margin-bottom:12px}
+.wp-scope button{flex:1;padding:9px 10px;border-radius:999px;font-weight:750;font-size:13px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);color:var(--text)}
+.wp-scope button.active{background:linear-gradient(90deg,#e8364f,#7b2ff7);border-color:transparent;color:#fff}
+html[data-theme="light"] .wp-scope button{background:rgba(0,0,0,.05);border-color:rgba(0,0,0,.1)}
+html[data-theme="light"] .wp-scope button.active{color:#fff}
+.wallpaper-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
+.wallpaper-swatch{height:64px;border-radius:14px;border:2px solid transparent;color:#fff;font-weight:800;font-size:12.5px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;text-shadow:0 1px 6px rgba(0,0,0,.55);padding:4px}
+.wallpaper-swatch.active{border-color:#fff;box-shadow:0 0 0 2px #e8364f}
+.wallpaper-swatch.wp-none{background:rgba(255,255,255,.07);border-style:dashed;border-color:rgba(255,255,255,.3);color:var(--text);text-shadow:none}
+html[data-theme="light"] .wallpaper-swatch.wp-none{background:rgba(0,0,0,.05);border-color:rgba(0,0,0,.25)}
+.chat-wall-dot{font-size:14px;flex-shrink:0}
+.wp-sunset{background-image:radial-gradient(rgba(255,255,255,.16) 1.2px,transparent 1.4px),linear-gradient(160deg,#3b0f2e,#7c1d3f 48%,#b45309);background-size:22px 22px,cover}
+.wp-ocean{background-image:radial-gradient(rgba(255,255,255,.16) 1.2px,transparent 1.4px),linear-gradient(160deg,#02141f,#0a3550 55%,#0e7490);background-size:22px 22px,cover}
+.wp-forest{background-image:radial-gradient(rgba(255,255,255,.16) 1.2px,transparent 1.4px),linear-gradient(160deg,#04150c,#14532d 55%,#166534);background-size:22px 22px,cover}
+.wp-royal{background-image:radial-gradient(rgba(255,255,255,.16) 1.2px,transparent 1.4px),linear-gradient(160deg,#120826,#3b1470 55%,#6d28d9);background-size:22px 22px,cover}
+.wp-gold{background-image:radial-gradient(rgba(255,255,255,.18) 1.2px,transparent 1.4px),linear-gradient(160deg,#1c1203,#713f12 55%,#a16207);background-size:22px 22px,cover}
+.wp-rose{background-image:radial-gradient(rgba(255,255,255,.16) 1.2px,transparent 1.4px),linear-gradient(160deg,#2b0a14,#831843 55%,#be185d);background-size:22px 22px,cover}
+.wp-stars{background-image:radial-gradient(rgba(255,255,255,.85) 1px,transparent 1.3px),radial-gradient(rgba(255,255,255,.5) 1px,transparent 1.3px),linear-gradient(160deg,#020617,#111827 60%,#1e1b4b);background-size:34px 34px,22px 22px,cover;background-position:0 0,11px 13px,0 0}
+.wp-peach{background-image:radial-gradient(rgba(190,24,93,.18) 1.2px,transparent 1.4px),linear-gradient(160deg,#fff7ed,#fed7aa 55%,#fda4af);background-size:22px 22px,cover;color:#7c2d12;text-shadow:none}
+.messages[class*="wp-"] .note,.messages[class*="wp-"] .empty{color:rgba(255,255,255,.9)}
+.messages.wp-peach .note,.messages.wp-peach .empty{color:#7c2d12}
 /* ---------- Starred messages ⭐💬 ---------- */
 .msg-react-add.starred{background:linear-gradient(90deg,rgba(217,119,6,.95),rgba(234,179,8,.95));border-color:transparent;color:#fff}
 .msg-star-mark{font-size:11px}
@@ -840,7 +868,8 @@ var state = {
   noteError: "", noteMsg: "", noteDeleteArm: false, noteViewId: null, viewNote: null,
   pendingMsgDraft: "",
   drafts: [], draftsOpen: false, draftsLoaded: false, draftDeleteArmId: null, draftNote: "",
-  starredMsgs: [], starredSearch: "", starredNote: "", starredLoading: false, starredLive: null
+  starredMsgs: [], starredSearch: "", starredNote: "", starredLoading: false, starredLive: null,
+  chatWallpapers: {}, wallpaperOpen: false, wallpaperScope: "chat"
 };
 var feedChannel = null, msgChannel = null, badgeSeq = 0;
 
@@ -2657,6 +2686,7 @@ function logoutTest(){
   state.session = null; state.me = null; state.activeConv = null;
   state.authError = ""; state.authNotice = ""; state.feedError = "";
   state.savedIds = []; state.savedPosts = []; state.closeIds = []; state.closeNote = ""; state.drafts = []; state.draftsOpen = false; state.draftsLoaded = false; state.draftNote = ""; state.composerText = ""; state.starredMsgs = []; state.starredSearch = ""; state.starredNote = ""; state.starredLive = null;
+  state.chatWallpapers = {}; state.wallpaperOpen = false; state.wallpaperScope = "chat";
   render();
 }
 async function restoreTestSession(){
@@ -4023,6 +4053,7 @@ function chatsHtml(){
     return '<button class="chat-row" data-action="open-conv" data-id="'+c.id+'">'+avatarHtml(c.other)
       + '<div class="grow"><div class="chat-name">'+displayName(c.other)+badge(c.other)+'</div>'
       + '<div class="chat-last'+(un ? " unread" : "")+'">'+esc(c.last_message || "Say hello 👋")+'</div></div>'
+      + (wallpaperFor(c.id) ? '<span class="chat-wall-dot" title="Chat wallpaper set">🎨</span>' : '')
       + (c.streak >= 2 ? '<span class="chat-streak" aria-label="'+c.streak+' day streak">🔥 '+c.streak+'</span>' : '')
       + (un ? '<span class="chat-unread" aria-label="'+un+' unread messages">'+(un > 9 ? "9+" : un)+'</span>' : '')
       + '<span class="chat-time">'+(c.last_at ? timeAgo(c.last_at) : "")+'</span></button>';
@@ -4042,13 +4073,14 @@ function conversationHtml(){
         + '</span></button>'
       : avatarHtml(c.other)+'<div><div class="chat-name">'+displayName(c.other)+badge(c.other)+'</div>'
         + '<div class="post-meta">@'+esc((c.other && c.other.username) || "")+'</div></div>')
-    + '</div>' + streakHtml() + pinnedMsgHtml()
-    + '<div class="messages" id="messages">';
+    + '<button class="wallpaper-btn'+(state.wallpaperOpen ? " open" : "")+'" data-action="wallpaper-toggle" aria-label="Chat wallpaper" aria-expanded="'+(state.wallpaperOpen ? "true" : "false")+'">🎨</button>'
+    + '</div>' + wallpaperPanelHtml() + streakHtml() + pinnedMsgHtml()
+    + '<div class="messages'+(wallpaperFor(c.id) ? " wp-" + wallpaperFor(c.id) : "")+'" id="messages">';
   var visible = state.messages.filter(function(m){ return !isMsgMarker(m.body); });
   var seenIdx = seenUpToIndex(visible), lastOwnIdx = -1;
   visible.forEach(function(m, i){ if (m.sender_id === state.me.id) lastOwnIdx = i; });
-  if (!visible.length) h += '<p class="empty">No messages yet. Say hello 👋<br>Tap 📷 to send a picture, or 🎙️ for a voice note.</p>';
-  else h += '<p class="note" style="text-align:center;padding:0 10px 4px">📷 picture · 🎙️ voice note · 😊 React, ↩️ Reply, 📌 Pin, ↪️ Forward or ⭐ Star under any message · ✓ sent, blue ✓✓ seen · your own messages can be ✏️ edited or 🗑️ deleted</p>';
+  if (!visible.length) h += '<p class="empty">No messages yet. Say hello 👋<br>Tap 📷 to send a picture, 🎙️ for a voice note, or 🎨 up top for a chat wallpaper.</p>';
+  else h += '<p class="note" style="text-align:center;padding:0 10px 4px">📷 picture · 🎙️ voice note · 😊 React, ↩️ Reply, 📌 Pin, ↪️ Forward or ⭐ Star under any message · 🎨 up top for a chat wallpaper · ✓ sent, blue ✓✓ seen · your own messages can be ✏️ edited or 🗑️ deleted</p>';
   h += visible.map(function(m, idx){
     var mine = m.sender_id === state.me.id;
     var fwd = msgForward(m.body);
@@ -4185,7 +4217,7 @@ function typingHtml(){
     + '<div class="typing-label">' + name + ' is typing…</div>';
 }
 async function openConversation(conv){
-  state.activeConv = conv; state.chatsError = ""; state.msgDraft = state.pendingMsgDraft || ""; state.pendingMsgDraft = ""; state.msgReactPicker = null; state.msgReplyTo = null; state.msgFwdId = null; state.msgFwdBusy = false;
+  state.activeConv = conv; state.chatsError = ""; state.msgDraft = state.pendingMsgDraft || ""; state.pendingMsgDraft = ""; state.msgReactPicker = null; state.msgReplyTo = null; state.msgFwdId = null; state.msgFwdBusy = false; state.wallpaperOpen = false; state.wallpaperScope = "chat";
   state.editMsgId = null; state.editMsgText = ""; state.editMsgError = ""; state.deleteMsgArmId = null; state.msgNote = "";
   state.msgImage = null; state.msgImagePostId = null; state.msgImageView = null;
   cancelVoiceRecording(); state.msgVoice = null; state.msgVoicePostId = null; state.msgVoiceDur = 0;
@@ -5239,6 +5271,101 @@ function streakHtml(){
 }
 
 
+/* ---------- Chat wallpapers 🎨💬 ----------
+   Tap 🎨 at the top of any chat and pick a wallpaper for that
+   chat — or flip to "All chats" and set one look everywhere
+   (a chat with its own wallpaper keeps it). Private and kept
+   per user on this device, like Saved posts: the other person
+   never sees your wallpaper. No schema change. */
+var WALLPAPERS = [
+  { id: "sunset", name: "🌇 Sunset" }, { id: "ocean", name: "🌊 Ocean" },
+  { id: "forest", name: "🌿 Forest" }, { id: "royal", name: "👑 Royal" },
+  { id: "gold", name: "✨ Gold" }, { id: "rose", name: "🌹 Rose" },
+  { id: "stars", name: "🌌 Stars" }, { id: "peach", name: "🍑 Peach" }
+];
+function validWallpaper(id){
+  return WALLPAPERS.some(function(w){ return w.id === id; }) ? id : null;
+}
+function wallpaperName(id){
+  var w = WALLPAPERS.find(function(x){ return x.id === id; });
+  return w ? w.name : "";
+}
+function wallpaperKey(){ return "linkup_chat_wallpapers:" + state.me.id; }
+function loadChatWallpapers(){
+  state.chatWallpapers = {};
+  try {
+    var v = JSON.parse(safeStorage.getItem(wallpaperKey()) || "{}");
+    if (!v || typeof v !== "object" || Array.isArray(v)) return;
+    Object.keys(v).slice(0, 300).forEach(function(k){
+      if (typeof k !== "string" || !k || k.length > 90) return;
+      if (v[k] === "none" && k !== "__all") state.chatWallpapers[k] = "none";
+      else if (validWallpaper(v[k])) state.chatWallpapers[k] = v[k];
+    });
+  } catch(err){ state.chatWallpapers = {}; }
+}
+function persistChatWallpapers(){
+  try { safeStorage.setItem(wallpaperKey(), JSON.stringify(state.chatWallpapers)); return true; }
+  catch(err){ return false; }
+}
+function wallpaperFor(convId){
+  var own = state.chatWallpapers[String(convId || "")];
+  if (own === "none") return null;
+  if (validWallpaper(own)) return own;
+  return validWallpaper(state.chatWallpapers["__all"]);
+}
+function setChatWallpaper(id){
+  if (!state.activeConv || !state.me) return;
+  var scope = state.wallpaperScope === "all" ? "all" : "chat";
+  var other = state.activeConv.other || {};
+  var who = "@" + (other.username || "this chat");
+  if (id !== "none" && !validWallpaper(id)) return;
+  if (scope === "all"){
+    if (id === "none") delete state.chatWallpapers["__all"];
+    else state.chatWallpapers["__all"] = id;
+  } else if (id === "none"){
+    /* Explicit "none" so this chat stays plain even with an
+       all-chats wallpaper; no default = just forget the entry. */
+    if (validWallpaper(state.chatWallpapers["__all"]))
+      state.chatWallpapers[String(state.activeConv.id)] = "none";
+    else delete state.chatWallpapers[String(state.activeConv.id)];
+  } else state.chatWallpapers[String(state.activeConv.id)] = id;
+  var ok = persistChatWallpapers();
+  state.chatsError = "";
+  state.msgNote = !ok
+    ? "🎨 Wallpaper set for now, but this device could not save it (storage full?) — it will not stick after you close Linkup."
+    : id === "none"
+      ? (scope === "all"
+          ? "🎨 All-chats wallpaper removed — chats with their own wallpaper keep theirs."
+          : "🎨 Wallpaper removed from your chat with " + who + ".")
+      : (scope === "all"
+          ? "🎨 " + wallpaperName(id) + " is now your wallpaper for all chats (chats with their own keep theirs). Only you see it."
+          : "🎨 " + wallpaperName(id) + " wallpaper set for your chat with " + who + ". Only you see it.");
+  render();
+}
+function wallpaperPanelHtml(){
+  if (!state.wallpaperOpen || !state.activeConv) return "";
+  var scope = state.wallpaperScope === "all" ? "all" : "chat";
+  var other = state.activeConv.other || {};
+  var current = scope === "all"
+    ? validWallpaper(state.chatWallpapers["__all"])
+    : wallpaperFor(state.activeConv.id);
+  var h = '<div class="wallpaper-panel"><h3>🎨 Chat wallpaper</h3>'
+    + '<p class="wp-hint">Pick a look for '
+    + (scope === "all" ? "all your chats" : "your chat with @" + esc(other.username || "them"))
+    + '. It is private — only you see it, on this device.</p>'
+    + '<div class="wp-scope">'
+    + '<button data-action="wallpaper-scope" data-id="chat" class="'+(scope === "chat" ? "active" : "")+'">💬 This chat only</button>'
+    + '<button data-action="wallpaper-scope" data-id="all" class="'+(scope === "all" ? "active" : "")+'">🌍 All chats</button>'
+    + '</div><div class="wallpaper-grid">'
+    + '<button class="wallpaper-swatch wp-none'+(!current ? " active" : "")+'" data-action="wallpaper-set" data-id="none" aria-label="No wallpaper"><span>🚫</span><span>Default'+(!current ? " ✓" : "")+'</span></button>'
+    + WALLPAPERS.map(function(w){
+        return '<button class="wallpaper-swatch wp-'+w.id+(current === w.id ? " active" : "")+'" data-action="wallpaper-set" data-id="'+w.id+'" aria-label="'+esc(w.name)+' wallpaper"><span>'+esc(w.name)+'</span>'
+          + (current === w.id ? '<span>✓ on</span>' : '') + '</button>';
+      }).join("")
+    + '</div></div>';
+  return h;
+}
+
 /* ---------- Starred messages ⭐💬 ----------
    Tap ⭐ Star under any message and it is kept in your Starred
    list (Chats → ⭐, or Profile → ⭐ Starred Messages), newest
@@ -5602,7 +5729,7 @@ async function saveProfile(){
 /* ---------- App flow ---------- */
 function enterApp(){
   state.tab = "feed"; /* Feed first, like Instagram */
-  loadSavedIds(); loadCloseIds(); loadStarredMsgs(); loadFeedMode(); loadTheme(); loadStorySeen(); loadDrafts(); readSharedPostParam(); render();
+  loadSavedIds(); loadCloseIds(); loadStarredMsgs(); loadChatWallpapers(); loadFeedMode(); loadTheme(); loadStorySeen(); loadDrafts(); readSharedPostParam(); render();
   loadBerrySuggestion(); loadFeed().then(maybeOpenSharedPost); loadStories(); loadNotes(); loadNotifications(); loadFollowingIds(); loadChatUnread(); loadMyCover();
   if (feedChannel) sb.removeChannel(feedChannel);
   feedChannel = sb.channel("feed-live")
@@ -5780,7 +5907,7 @@ app.addEventListener("click", function(e){
     var conv = state.conversations.find(function(c){ return c.id === id; });
     if (conv) openConversation(conv);
   }
-  else if (action === "back-chats"){ stopTypingSignal(); state.typingFrom = null; cancelVoiceRecording(); state.activeConv = null; state.msgDraft = ""; state.msgReactPicker = null; state.msgReplyTo = null; state.msgImage = null; state.msgImagePostId = null; state.msgImageView = null; state.msgVoice = null; state.msgVoicePostId = null; state.msgVoiceDur = 0; state.editMsgId = null; state.deleteMsgArmId = null; state.msgNote = ""; render(); loadConversations().then(render); }
+  else if (action === "back-chats"){ stopTypingSignal(); state.typingFrom = null; cancelVoiceRecording(); state.activeConv = null; state.msgDraft = ""; state.msgReactPicker = null; state.msgReplyTo = null; state.msgImage = null; state.msgImagePostId = null; state.msgImageView = null; state.msgVoice = null; state.msgVoicePostId = null; state.msgVoiceDur = 0; state.editMsgId = null; state.deleteMsgArmId = null; state.msgNote = ""; state.wallpaperOpen = false; render(); loadConversations().then(render); }
   else if (action === "msg-voice-start") startVoiceRecording("msg");
   else if (action === "post-voice-start"){ state.composerText = val("composer") || state.composerText; startVoiceRecording("post"); }
   else if (action === "post-voice-stop") stopVoiceRecording();
@@ -5848,6 +5975,18 @@ app.addEventListener("click", function(e){
     toggleStarMsg(id);
   }
   else if (action === "open-starred") openStarred();
+  else if (action === "wallpaper-toggle"){
+    state.msgDraft = val("msg-input") || state.msgDraft;
+    state.wallpaperOpen = !state.wallpaperOpen; render();
+  }
+  else if (action === "wallpaper-scope"){
+    state.msgDraft = val("msg-input") || state.msgDraft;
+    state.wallpaperScope = id === "all" ? "all" : "chat"; render();
+  }
+  else if (action === "wallpaper-set"){
+    state.msgDraft = val("msg-input") || state.msgDraft;
+    setChatWallpaper(id);
+  }
   else if (action === "back-chats-list"){ state.tab = "chats"; state.activeConv = null; render(); loadConversations().then(render); }
   else if (action === "starred-open") openStarredMsg(id);
   else if (action === "starred-unstar") unstarMsg(id);
