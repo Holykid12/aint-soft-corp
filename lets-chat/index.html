@@ -181,6 +181,11 @@ html[data-theme="light"] .post-mood{color:#6d28d9;background:rgba(155,48,255,.1)
 .voice-preview audio{width:min(210px,52vw);height:40px;display:block;margin-top:4px}
 .voice-stop-btn{background:linear-gradient(135deg,#e8364f,#b41432);color:#fff;font-weight:800;border-radius:999px;padding:10px 16px;flex-shrink:0}
 .voice-cancel-btn{background:rgba(255,255,255,.07);color:var(--muted);font-weight:750;border-radius:999px;padding:10px 13px;flex-shrink:0}
+.post-voice{margin-top:12px;padding:13px 14px;border-radius:16px;background:linear-gradient(135deg,rgba(232,54,79,.14),rgba(123,47,247,.14));border:1px solid rgba(232,54,79,.35)}
+.post-voice .voice-meta{color:#ff8fa3;font-size:13px}
+.post-voice audio{width:100%;height:44px;display:block;margin-top:7px}
+.composer-voice{margin:10px 0 4px}
+.explore-voice{display:block;margin-top:9px;color:#ff8fa3;font-size:13.5px;font-weight:750}
 .person-row{display:flex;align-items:center;gap:13px;padding:13px 18px;flex-wrap:wrap;border-radius:16px}
 .follow-btn{background:var(--grad);color:#fff;font-weight:750;padding:9px 20px;border-radius:999px;font-size:14px;box-shadow:var(--glow)}
 .follow-btn.following{background:rgba(255,255,255,.06);border:1px solid var(--line);color:var(--muted);box-shadow:none}
@@ -716,7 +721,7 @@ setInterval(function(){
       });
   } else if (state.tab === "feed"){
     var c = document.getElementById("composer");
-    if ((!c || !c.value) && !state.composerText && !state.composerImage && !state.storyOpen && !state.storyViewer && !state.editPostId && !state.noteOpen && !state.noteViewId){ loadFeed(); loadStories(); loadNotes(); }
+    if ((!c || !c.value) && !state.composerText && !state.composerImage && !state.composerVoice && !state.voiceRecording && !state.storyOpen && !state.storyViewer && !state.editPostId && !state.noteOpen && !state.noteViewId){ loadFeed(); loadStories(); loadNotes(); }
   }
 }, 6000);
 
@@ -739,7 +744,7 @@ var state = {
   deleteMsgArmId: null, deleteMsgBusyId: null, msgNote: "",
   counts: { posts: 0, followers: 0, following: 0 },
   editing: false, profileSaved: false, editError: "",
-  composerImage: null, composerBusy: false, composerText: "", composerHint: "", composerBg: null, composerMood: null, avatarBusy: false, avatarError: "",
+  composerImage: null, composerBusy: false, composerText: "", composerHint: "", composerBg: null, composerMood: null, composerVoice: null, composerVoiceDur: 0, voiceTarget: "msg", avatarBusy: false, avatarError: "",
   notifications: [], notifUnread: 0, notifLoading: false, notifError: "", notifSeenBefore: null,
   exploreQuery: "", explorePeople: [], explorePosts: [], exploreLoading: false,
   exploreError: "", exploreSearched: false, trendingTags: [],
@@ -1014,6 +1019,7 @@ function quoteMarker(post){
   var a = post.author || {};
   var text = cleanBody(post.body);
   if (text === "📷") text = "";
+  if (!text && parsePostVoice(post.body)) text = "🎙️ Voice post · " + voiceDurLabel(parsePostVoice(post.body).dur);
   if (text.length > 400) text = text.slice(0, 400) + "…";
   return "[[LINKUP_QUOTE:" + post.id + "|"
     + encodeURIComponent(a.username || "someone") + "|"
@@ -1094,7 +1100,7 @@ function postMoodById(id){
   return null;
 }
 function parsePostMood(body){
-  var m = stripPinnedMarker(body).match(/\n?\[\[LINKUP_MOOD:([a-z]+)\]\](?=\n\[\[LINKUP_(?:POLL|QUOTE|BG|EDITED)\b|\s*$)/);
+  var m = stripPinnedMarker(body).match(/\n?\[\[LINKUP_MOOD:([a-z]+)\]\](?=\n\[\[LINKUP_(?:POLL|QUOTE|BG|VOICEPOST|EDITED)\b|\s*$)/);
   return m ? postMoodById(m[1]) : null;
 }
 function postMoodHtml(post){
@@ -1111,6 +1117,43 @@ function composerMoodHtml(){
       }).join("")
     + '</div>';
 }
+/* ---------- Voice posts 🎙️ ----------
+   Record up to a minute in the composer and post it to the feed
+   for everyone, with an optional caption and mood. The audio
+   itself rides in posts.image_url (same column chat voice notes
+   and covers already use for data URLs) and the body ends with a
+   hidden [[LINKUP_VOICEPOST:<seconds>]] marker — no schema
+   change; it stacks with mood/edited/pinned, and typing the
+   marker yourself stays plain text. A voice post cannot also be
+   a picture/poll/repost/colour post (one attachment at a time). */
+function parsePostVoice(body){
+  var m = stripPinnedMarker(body).match(/\n?\[\[LINKUP_VOICEPOST:(\d{1,3})\]\]\s*$/);
+  if (!m) return null;
+  var dur = Number(m[1]);
+  return (dur >= 1 && dur <= 65) ? { dur: dur } : null;
+}
+function postVoiceHtml(post){
+  var v = parsePostVoice(post.body);
+  if (!v) return '';
+  var url = safeAudioUrl(post.image_url);
+  return '<div class="post-voice"><span class="voice-meta">🎙️ Voice post · ' + voiceDurLabel(v.dur) + '</span>'
+    + (url
+      ? '<audio controls preload="metadata" src="' + esc(url) + '" aria-label="Voice post, ' + voiceDurLabel(v.dur) + '"></audio>'
+      : '<span class="post-meta" style="display:block;margin-top:5px">🎙️ Voice post unavailable on this device</span>')
+    + '</div>';
+}
+function composerVoiceHtml(){
+  if (state.voiceRecording && state.voiceTarget === "post"){
+    return '<div class="voice-rec-bar composer-voice"><span class="voice-dot"></span>'
+      + '<span class="grow"><b>Recording your voice post… <span id="voice-rec-time">' + voiceDurLabel(state.voiceRecSecs) + '</span></b> / 1:00<br>Tap ⏹ Stop when you are done.</span>'
+      + '<button class="voice-cancel-btn" data-action="post-voice-cancel">Cancel</button>'
+      + '<button class="voice-stop-btn" data-action="post-voice-stop">⏹ Stop</button></div>';
+  }
+  if (!state.composerVoice) return '';
+  return '<div class="voice-preview composer-voice"><span class="grow"><b>Voice post ready 🎙️ · ' + voiceDurLabel(state.composerVoiceDur) + '</b><br>Press play to check it, add a caption or 😊 Feeling above if you like, then tap Post.'
+    + '<audio controls preload="metadata" src="' + esc(state.composerVoice) + '" aria-label="Preview your voice post"></audio></span>'
+    + '<button class="msg-img-remove" data-action="post-voice-remove" aria-label="Remove voice post">✕</button></div>';
+}
 function cleanBody(body){
   body = stripPinnedMarker(body);
   var story = parseStory(body);
@@ -1121,7 +1164,7 @@ function cleanBody(body){
   text = poll ? poll.question : text;
   var prev;
   do { prev = text;
-    text = text.replace(/\n?\[\[LINKUP_(?:BG:[a-z]+|MOOD:[a-z]+|EDITED|CHATIMG|CHATVOICE|COVER|NOTE)\]\]\s*$/, "");
+    text = text.replace(/\n?\[\[LINKUP_(?:BG:[a-z]+|MOOD:[a-z]+|VOICEPOST:\d+|EDITED|CHATIMG|CHATVOICE|COVER|NOTE)\]\]\s*$/, "");
   } while (text !== prev);
   return text.trim();
 }
@@ -1138,6 +1181,8 @@ function postMarkerSuffix(body){
   else if (parsePoll(text) && (m = text.match(/\n?(\[\[LINKUP_POLL:[^\]]+\]\])\s*$/)))
     main = "\n" + m[1];
   else if (parsePostBg(text) && (m = text.match(/\n?(\[\[LINKUP_BG:[a-z]+\]\])\s*$/)))
+    main = "\n" + m[1];
+  else if (parsePostVoice(text) && (m = text.match(/\n?(\[\[LINKUP_VOICEPOST:\d+\]\])\s*$/)))
     main = "\n" + m[1];
   var mood = parsePostMood(text);
   return (mood ? "\n[[LINKUP_MOOD:" + mood.id + "]]" : "") + main;
@@ -1161,7 +1206,8 @@ function rebuildEditedBody(post, newText){
       || text.indexOf("[[LINKUP_COVER]]") > -1
       || text.indexOf("[[LINKUP_NOTE]]") > -1
       || text.indexOf("[[LINKUP_BG:") > -1
-      || text.indexOf("[[LINKUP_MOOD:") > -1)
+      || text.indexOf("[[LINKUP_MOOD:") > -1
+      || text.indexOf("[[LINKUP_VOICEPOST:") > -1)
     text += "\u200b"; /* typed markers stay plain text */
   var suffix = postMarkerSuffix(post.body);
   if (!text && postImageUrl(post) && !suffix) text = "📷";
@@ -1196,7 +1242,7 @@ async function saveEditPost(id){
   if (!post || post.author_id !== state.me.id) return;
   var text = (val("edit-post-input") || state.editPostText || "").trim();
   state.editPostText = text;
-  if (!text && !postImageUrl(post) && !parseQuote(post.body) && !parsePostMood(post.body)){
+  if (!text && !postImageUrl(post) && !parseQuote(post.body) && !parsePostMood(post.body) && !parsePostVoice(post.body)){
     state.editPostError = parsePoll(post.body)
       ? "Your poll still needs a question — write one, or cancel."
       : "A post cannot be empty — write something, or cancel (🗑️ Delete removes it).";
@@ -1822,7 +1868,7 @@ async function saveNote(){
     state.noteError = "Notes are " + NOTE_MAX + " characters max — shorten it a little.";
     render(); return;
   }
-  if (text.indexOf("[[LINKUP_NOTE]]") > -1 || text.indexOf("[[LINKUP_MOOD:") > -1) text = text + "\u200b"; /* typed marker stays plain text */
+  if (text.indexOf("[[LINKUP_NOTE]]") > -1 || text.indexOf("[[LINKUP_MOOD:") > -1 || text.indexOf("[[LINKUP_VOICEPOST:") > -1) text = text + "\u200b"; /* typed marker stays plain text */
   state.noteBusy = true; state.noteError = ""; render();
   var res = await sb.from("posts")
     .insert({ author_id: state.me.id, body: text + "\n[[LINKUP_NOTE]]" })
@@ -2270,7 +2316,7 @@ async function createStory(){
     var ta = document.getElementById("story-text"); if (ta) ta.focus();
     return;
   }
-  if (parseStory(text) || text.indexOf("[[LINKUP_CHATIMG]]") > -1 || text.indexOf("[[LINKUP_CHATVOICE]]") > -1 || text.indexOf("[[LINKUP_COVER]]") > -1 || text.indexOf("[[LINKUP_NOTE]]") > -1 || text.indexOf("[[LINKUP_MOOD:") > -1) text = text + "\u200b"; /* typed marker stays plain text */
+  if (parseStory(text) || text.indexOf("[[LINKUP_CHATIMG]]") > -1 || text.indexOf("[[LINKUP_CHATVOICE]]") > -1 || text.indexOf("[[LINKUP_COVER]]") > -1 || text.indexOf("[[LINKUP_NOTE]]") > -1 || text.indexOf("[[LINKUP_MOOD:") > -1 || text.indexOf("[[LINKUP_VOICEPOST:") > -1) text = text + "\u200b"; /* typed marker stays plain text */
   state.storyText = text; state.storyHint = ""; state.storyBusy = true; render();
   var row = { author_id: state.me.id, body: (text || "📷") + "\n[[LINKUP_STORY]]" };
   var res;
@@ -2500,12 +2546,14 @@ function postHtml(post, rank){
           + (parseQuote(post.body) ? '<p class="edit-post-note">🔁 The quoted card stays — you are editing your comment above it.</p>' : '')
           + (parsePostBg(post.body) ? '<p class="edit-post-note">🎨 The colour background stays.</p>' : '')
           + (parsePostMood(post.body) ? '<p class="edit-post-note">😊 Your mood (' + parsePostMood(post.body).label + ') stays on this post.</p>' : '')
+          + (parsePostVoice(post.body) ? '<p class="edit-post-note">🎙️ Your voice post (' + voiceDurLabel(parsePostVoice(post.body).dur) + ') stays — you are editing the caption.</p>' : '')
           + (state.editPostError ? '<p class="edit-post-error">'+esc(state.editPostError)+'</p>' : '')
           + '<div class="edit-post-row"><button class="edit-cancel-btn" data-action="edit-post-cancel">Cancel</button>'
           + '<button class="edit-save-btn" data-action="edit-post-save" data-id="'+post.id+'" '+(state.editPostBusy ? "disabled" : "")+'>'
           + (state.editPostBusy ? "Saving…" : "Save ✓")+'</button></div></div>'
         : (postBgCardHtml(post) || ((cleanBody(post.body) && !(img && cleanBody(post.body) === "📷")) ? '<p class="post-body">'+richText(cleanBody(post.body))+'</p>' : '')))
     + (img ? '<img class="post-img" src="'+esc(img)+'" alt="Post picture" loading="lazy">' : '')
+    + postVoiceHtml(post)
     + pollHtml(post)
     + (parseQuote(post.body) ? quoteCardHtml(parseQuote(post.body), true) : '')
     + reactionsHtml(post)
@@ -2605,6 +2653,7 @@ function feedHtml(){
     + '<div class="composer"><textarea id="composer"' + (state.composerBg && postBgById(state.composerBg) ? ' class="has-bg" style="background:' + postBgById(state.composerBg).css + '"' : '') + ' placeholder="What\'s happening, '+displayName(state.me)+'? Type @ to mention" maxlength="2000">'+esc(state.composerText)+'</textarea>'
     + composerBgHtml()
     + composerMoodHtml()
+    + composerVoiceHtml()
     + (state.composerImage ? '<div class="composer-preview"><img src="'+esc(state.composerImage)+'" alt="Picture to post">'
         + '<button class="preview-remove" data-action="remove-post-image" aria-label="Remove picture">×</button></div>' : '')
     + (state.quotePost ? '<div class="quote-banner"><span class="quote-tag">🔁 Reposting — add your take above (optional), then tap Post</span>'
@@ -2620,7 +2669,8 @@ function feedHtml(){
         + '<button class="attach-btn" data-action="poll-toggle">✕ Remove poll</button></div></div>' : '')
     + (state.composerHint ? '<p class="composer-hint" id="composer-hint">'+esc(state.composerHint)+'</p>' : '')
     + '<div class="composer-row"><span class="poll-tools"><label class="attach-btn" for="post-image-input">📷 Picture</label>'
-    + '<button class="attach-btn" data-action="poll-toggle" aria-pressed="'+state.pollOpen+'">📊 Poll</button></span>'
+    + '<button class="attach-btn" data-action="poll-toggle" aria-pressed="'+state.pollOpen+'">📊 Poll</button>'
+    + '<button class="attach-btn" data-action="'+(state.voiceRecording && state.voiceTarget === "post" ? "post-voice-stop" : "post-voice-start")+'" aria-label="'+(state.voiceRecording && state.voiceTarget === "post" ? "Stop recording" : "Record a voice post")+'">'+(state.voiceRecording && state.voiceTarget === "post" ? "⏹ Stop" : "🎙️ Voice")+'</button></span>'
     + '<span class="post-meta" id="composer-count">'+state.composerText.length+'/2000</span>'
     + '<button class="post-btn" id="post-btn" data-action="create-post" '+(state.composerBusy ? "disabled" : "")+'>'+(state.composerBusy ? "Posting…" : "Post")+'</button></div>'
     + '<input type="file" id="post-image-input" accept="image/*" class="file-input"></div>';
@@ -2878,6 +2928,7 @@ function exploreHtml(){
         + postMoodHtml(post)
         + (postBgCardHtml(post) || ((cleanBody(post.body) && !(img && cleanBody(post.body) === "📷")) ? '<span class="post-body" style="display:block">'+richText(cleanBody(post.body))+(post.poll ? ' <span class="poll-tag">📊 Poll · '+post.poll.total+' votes — tap to vote</span>' : '')+'</span>' : ''))
         + (img ? '<img class="explore-thumb" src="'+esc(img)+'" alt="Post picture" loading="lazy">' : '')
+        + (parsePostVoice(post.body) ? '<span class="explore-voice">🎙️ Voice post · '+voiceDurLabel(parsePostVoice(post.body).dur)+' — tap to listen</span>' : '')
         + '<span class="post-actions explore-save"><button class="save-btn'+(isSaved(post.id)?" saved":"")+'" data-action="save-toggle" data-id="'+post.id+'">'+(isSaved(post.id)?"🔖 Saved ✓":"🔖 Save")+'</button></span>'
         + '</div>';
     }).join("");
@@ -3043,6 +3094,7 @@ function startQuoteRepost(id){
   }
   var a = post.author || {};
   var text = cleanBody(post.body); if (text === "📷") text = "";
+  if (!text && parsePostVoice(post.body)) text = "🎙️ Voice post · " + voiceDurLabel(parsePostVoice(post.body).dur);
   state.quotePost = { origId: String(post.id), username: a.username || "someone",
     name: a.display_name || a.username || "Someone",
     origText: text.length > 400 ? text.slice(0, 400) + "…" : text,
@@ -3055,8 +3107,22 @@ function startQuoteRepost(id){
 }
 async function createPost(){
   var body = (val("composer") || state.composerText || "").trim(), image = state.composerImage;
+  var voice = safeAudioUrl(state.composerVoice);
   if (state.composerBusy) return;
-  if (parseStory(body) || parseQuote(body) || body.indexOf("[[LINKUP_EDITED]]") > -1 || body.indexOf("[[LINKUP_PINNED]]") > -1 || body.indexOf("[[LINKUP_CHATIMG]]") > -1 || body.indexOf("[[LINKUP_CHATVOICE]]") > -1 || body.indexOf("[[LINKUP_COVER]]") > -1 || body.indexOf("[[LINKUP_NOTE]]") > -1 || body.indexOf("[[LINKUP_BG:") > -1 || body.indexOf("[[LINKUP_MOOD:") > -1) body = body + "\u200b"; /* typed markers stay plain text */
+  if (state.voiceRecording && state.voiceTarget === "post"){
+    state.composerText = body;
+    state.composerHint = "You are still recording 🎙️ Tap ⏹ Stop first, check it, then tap Post.";
+    render(); return;
+  }
+  if (voice && (image || state.pollOpen || state.quotePost || (state.composerBg && postBgById(state.composerBg)))){
+    state.composerText = body;
+    state.composerHint = image ? "A voice post cannot also have a picture — remove one of them (×), then tap Post."
+      : state.pollOpen ? "A voice post cannot also be a poll — remove the poll (✕ Remove poll) or the voice post (✕), then tap Post."
+      : state.quotePost ? "A voice post cannot also be a repost — cancel the repost (✕) or remove the voice post (✕), then tap Post."
+      : "A voice post cannot have a colour background — tap ✕ on 🎨 Background or remove the voice post (✕), then tap Post.";
+    render(); return;
+  }
+  if (parseStory(body) || parseQuote(body) || body.indexOf("[[LINKUP_EDITED]]") > -1 || body.indexOf("[[LINKUP_PINNED]]") > -1 || body.indexOf("[[LINKUP_CHATIMG]]") > -1 || body.indexOf("[[LINKUP_CHATVOICE]]") > -1 || body.indexOf("[[LINKUP_COVER]]") > -1 || body.indexOf("[[LINKUP_NOTE]]") > -1 || body.indexOf("[[LINKUP_BG:") > -1 || body.indexOf("[[LINKUP_MOOD:") > -1 || body.indexOf("[[LINKUP_VOICEPOST:") > -1) body = body + "\u200b"; /* typed markers stay plain text */
   if (state.composerBg && postBgById(state.composerBg)){
     var bgBlock = image ? "A colour background is for text only — remove the picture (×) or tap ✕ on 🎨 Background, then tap Post."
       : state.pollOpen ? "A colour background cannot also be a poll — remove the poll (✕ Remove poll) or tap ✕ on 🎨 Background, then tap Post."
@@ -3088,8 +3154,8 @@ async function createPost(){
       render(); return;
     }
   }
-  if (!body && !image && !state.quotePost && !postMoodById(state.composerMood)){
-    state.composerHint = "Write something first, tap 📷 Picture, or pick a 😊 Feeling — then tap Post.";
+  if (!body && !image && !voice && !state.quotePost && !postMoodById(state.composerMood)){
+    state.composerHint = "Write something first, tap 📷 Picture, 🎙️ Voice, or pick a 😊 Feeling — then tap Post.";
     render();
     var ta = document.getElementById("composer"); if (ta) ta.focus();
     return;
@@ -3099,7 +3165,10 @@ async function createPost(){
   var mood = postMoodById(state.composerMood);
   var moodMarker = mood ? "[[LINKUP_MOOD:" + mood.id + "]]" : "";
   var sendBody;
-  if (state.quotePost)
+  if (voice)
+    sendBody = (body ? body + "\n" : "") + (moodMarker ? moodMarker + "\n" : "")
+      + "[[LINKUP_VOICEPOST:" + Math.max(1, Math.min(65, state.composerVoiceDur || 1)) + "]]";
+  else if (state.quotePost)
     sendBody = (body ? body + "\n" : "") + (moodMarker ? moodMarker + "\n" : "") + state.quotePost.marker;
   else if (state.composerBg && postBgById(state.composerBg))
     sendBody = body + (moodMarker ? "\n" + moodMarker : "") + "\n[[LINKUP_BG:" + state.composerBg + "]]";
@@ -3110,10 +3179,10 @@ async function createPost(){
   var row = { author_id: state.me.id, body: sendBody || "📷" };
   var res;
   try {
-    res = image
-      ? await sb.from("posts").insert(Object.assign({}, row, { image_url: image })).select().single()
+    res = (voice || image)
+      ? await sb.from("posts").insert(Object.assign({}, row, { image_url: voice || image })).select().single()
       : await sb.from("posts").insert(row).select().single();
-    if (res.error && image && /image_url|column|schema cache/i.test(res.error.message || "")){
+    if (res.error && image && !voice && /image_url|column|schema cache/i.test(res.error.message || "")){
       res = await sb.from("posts").insert(row).select().single();
       if (!res.error && res.data) saveLocalPostImage(res.data.id, image);
     }
@@ -3121,10 +3190,10 @@ async function createPost(){
   state.composerBusy = false;
   if (res.error){
     /* Keep text + picture so Berry can simply tap Post again. */
-    state.composerHint = "Post did not go through (" + res.error.message + "). Your text, picture and mood are still here — check connection and tap Post again.";
+    state.composerHint = "Post did not go through (" + res.error.message + "). Your text, picture, voice and mood are still here — check connection and tap Post again.";
     render(); return;
   }
-  state.composerText = ""; state.composerImage = null; state.feedError = ""; state.quotePost = null; state.composerBg = null; state.composerMood = null;
+  state.composerText = ""; state.composerImage = null; state.feedError = ""; state.quotePost = null; state.composerBg = null; state.composerMood = null; state.composerVoice = null; state.composerVoiceDur = 0;
   state.pollOpen = false; state.pollOptions = ["", ""];
   await loadFeed(); render();
 }
@@ -4087,25 +4156,40 @@ function cancelVoiceRecording(){
   stopVoiceTracks();
   if (rec && rec.state !== "inactive"){ try { rec.stop(); } catch(e){} }
 }
-async function startVoiceRecording(){
-  if (state.voiceRecording || state.msgSending || !state.activeConv) return;
-  if (state.msgImage){
-    state.chatsError = "Send or remove the attached picture first, then record your voice note 🎙️";
-    render(); return;
+async function startVoiceRecording(target){
+  target = target === "post" ? "post" : "msg";
+  if (state.voiceRecording || state.msgSending || state.composerBusy) return;
+  if (target === "msg" && !state.activeConv) return;
+  var fail = function(msg){
+    if (target === "post") state.composerHint = msg; else state.chatsError = msg;
+    render();
+  };
+  if (target === "msg" && state.msgImage){
+    fail("Send or remove the attached picture first, then record your voice note 🎙️");
+    return;
+  }
+  if (target === "post" && (state.composerImage || state.pollOpen || state.quotePost || state.composerBg || state.composerVoice)){
+    fail(state.composerVoice ? "Your voice post is already recorded 🎙️ Remove it (✕) first if you want to record a new one."
+      : state.composerImage ? "Remove the attached picture (×) first, then record your voice post 🎙️"
+      : state.pollOpen ? "Remove the poll (✕ Remove poll) first, then record your voice post 🎙️"
+      : state.quotePost ? "Cancel the repost (✕) first, then record your voice post 🎙️"
+      : "Tap ✕ on 🎨 Background first, then record your voice post 🎙️");
+    return;
   }
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === "undefined"){
-    state.chatsError = "Voice notes need a browser with a microphone recorder — try Chrome or Safari on your phone 🎙️";
-    render(); return;
+    fail("Voice " + (target === "post" ? "posts" : "notes") + " need a browser with a microphone recorder — try Chrome or Safari on your phone 🎙️");
+    return;
   }
-  state.msgDraft = val("msg-input") || state.msgDraft;
+  if (target === "post") state.composerText = val("composer") || state.composerText;
+  else state.msgDraft = val("msg-input") || state.msgDraft;
   var stream;
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: true });
   } catch(e){
-    state.chatsError = "Microphone permission was not given, so nothing was recorded. Allow the microphone for Linkup, then tap 🎙️ again.";
-    render(); return;
+    fail("Microphone permission was not given, so nothing was recorded. Allow the microphone for Linkup, then tap 🎙️ again.");
+    return;
   }
-  if (!state.activeConv || state.tab !== "chats"){
+  if (target === "msg" ? (!state.activeConv || state.tab !== "chats") : state.tab !== "feed"){
     stream.getTracks().forEach(function(t){ t.stop(); }); return;
   }
   var mime = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus", "audio/ogg"]
@@ -4117,13 +4201,14 @@ async function startVoiceRecording(){
     try { rec = new MediaRecorder(stream); }
     catch(e2){
       stream.getTracks().forEach(function(t){ t.stop(); });
-      state.chatsError = "This browser could not start recording — try Chrome or Safari on your phone 🎙️";
-      render(); return;
+      fail("This browser could not start recording — try Chrome or Safari on your phone 🎙️");
+      return;
     }
   }
   voiceStream = stream; voiceRecorder = rec; voiceChunks = []; voiceDiscard = false;
   voiceStartedAt = Date.now();
-  state.voiceRecording = true; state.voiceRecSecs = 0; state.chatsError = "";
+  state.voiceRecording = true; state.voiceRecSecs = 0; state.voiceTarget = target;
+  if (target === "post") state.composerHint = ""; else state.chatsError = "";
   rec.ondataavailable = function(e){ if (e.data && e.data.size) voiceChunks.push(e.data); };
   rec.onstop = function(){
     var discard = voiceDiscard; voiceDiscard = false;
@@ -4133,10 +4218,10 @@ async function startVoiceRecording(){
     voiceChunks = []; voiceRecorder = null;
     stopVoiceTracks();
     state.voiceRecording = false; state.voiceRecSecs = 0;
-    if (discard){ if (state.tab === "chats" && state.activeConv) render(); return; }
+    if (discard){ render(); return; }
     if (!blob.size){
-      state.chatsError = "That recording came out empty — tap 🎙️ and try again.";
-      render(); return;
+      fail("That recording came out empty — tap 🎙️ and try again.");
+      return;
     }
     var reader = new FileReader();
     reader.onload = function(){
@@ -4144,17 +4229,21 @@ async function startVoiceRecording(){
       /* FileReader may keep codec params in the type; normalise. */
       dataUrl = dataUrl.replace(/^data:[^;]+(;codecs=[^;,]+)?;base64,/, "data:" + type + ";base64,");
       if (!safeAudioUrl(dataUrl) || dataUrl.length > 850000){
-        state.chatsError = "That voice note is too big to send — record a shorter one (under a minute) 🎙️";
-        render(); return;
+        fail("That voice " + (target === "post" ? "post" : "note") + " is too big to send — record a shorter one (under a minute) 🎙️");
+        return;
       }
-      state.msgVoice = dataUrl; state.msgVoiceDur = secs; state.msgVoicePostId = null;
-      state.chatsError = "";
+      if (target === "post"){
+        state.composerVoice = dataUrl; state.composerVoiceDur = secs;
+        state.composerHint = "";
+      } else {
+        state.msgVoice = dataUrl; state.msgVoiceDur = secs; state.msgVoicePostId = null;
+        state.chatsError = "";
+      }
       render();
-      var el = document.getElementById("msg-input"); if (el) el.focus();
+      var el = document.getElementById(target === "post" ? "composer" : "msg-input"); if (el) el.focus();
     };
     reader.onerror = function(){
-      state.chatsError = "That recording could not be read — tap 🎙️ and try again.";
-      render();
+      fail("That recording could not be read — tap 🎙️ and try again.");
     };
     reader.readAsDataURL(blob);
   };
@@ -4579,6 +4668,7 @@ function switchTab(tab){
   if (tab !== "feed" && state.storyViewer){ clearStoryTimer(); state.storyViewer = null; state.storyDeleteArm = null; }
   state.tab = tab; state.profileSaved = false; state.deleteArmId = null; state.postNote = ""; state.coverRemoveArm = false;
   if (tab !== "feed" && tab !== "profile") state.themeNote = "";
+  if (tab !== "feed" && state.voiceTarget === "post") cancelVoiceRecording();
   if (tab !== "chats"){ stopTypingSignal(); state.typingFrom = null; cancelVoiceRecording(); state.activeConv = null; state.msgImage = null; state.msgImagePostId = null; state.msgImageView = null; state.msgVoice = null; state.msgVoicePostId = null; state.msgVoiceDur = 0; }
   render();
   if (tab === "feed"){ loadBerrySuggestion(); loadFeed(); loadStories(); loadNotes(); loadNotifications(); loadFollowingIds(); }
@@ -4734,7 +4824,15 @@ app.addEventListener("click", function(e){
     if (conv) openConversation(conv);
   }
   else if (action === "back-chats"){ stopTypingSignal(); state.typingFrom = null; cancelVoiceRecording(); state.activeConv = null; state.msgDraft = ""; state.msgReactPicker = null; state.msgReplyTo = null; state.msgImage = null; state.msgImagePostId = null; state.msgImageView = null; state.msgVoice = null; state.msgVoicePostId = null; state.msgVoiceDur = 0; state.editMsgId = null; state.deleteMsgArmId = null; state.msgNote = ""; render(); loadConversations().then(render); }
-  else if (action === "msg-voice-start") startVoiceRecording();
+  else if (action === "msg-voice-start") startVoiceRecording("msg");
+  else if (action === "post-voice-start"){ state.composerText = val("composer") || state.composerText; startVoiceRecording("post"); }
+  else if (action === "post-voice-stop") stopVoiceRecording();
+  else if (action === "post-voice-cancel"){ cancelVoiceRecording(); render(); }
+  else if (action === "post-voice-remove"){
+    state.composerText = val("composer") || state.composerText;
+    state.composerVoice = null; state.composerVoiceDur = 0; state.composerHint = ""; render();
+    var pv = document.getElementById("composer"); if (pv) pv.focus();
+  }
   else if (action === "msg-voice-stop") stopVoiceRecording();
   else if (action === "msg-voice-cancel"){ cancelVoiceRecording(); render(); }
   else if (action === "msg-voice-remove"){
