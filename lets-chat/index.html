@@ -166,6 +166,28 @@ html[data-theme="light"] .chat-streak{color:#c2410c}
 /* ---------- Voice notes 🎙️ ---------- */
 .msg-voice-btn{width:50px;height:50px;border-radius:50%;background:rgba(123,47,247,.16);border:1px solid rgba(123,47,247,.5);font-size:20px;flex-shrink:0;display:grid;place-items:center}
 .msg-voice-btn:disabled{opacity:.55}
+.msg-poll-btn{width:44px;height:50px;border-radius:50%;background:rgba(255,183,71,.14);border:1px solid rgba(255,183,71,.5);font-size:19px;flex-shrink:0;display:grid;place-items:center}
+.msg-poll-btn.open{background:linear-gradient(135deg,#f59e0b,#e8364f);color:#fff;border-color:transparent}
+.msg-poll-btn:disabled{opacity:.55}
+.chatpoll-panel{margin:0 14px;padding:13px 14px;background:rgba(255,183,71,.08);border:1px solid rgba(255,183,71,.4);border-radius:16px;display:flex;flex-direction:column;gap:9px;animation:rise .25s ease both}
+.chatpoll-panel input{width:100%;background:rgba(23,23,31,.95);border:1px solid var(--line);border-radius:13px;padding:12px 14px;outline:none;font-size:16px;color:var(--text)}
+.chatpoll-panel input:focus{border-color:#f59e0b;box-shadow:0 0 0 3px rgba(245,158,11,.22)}
+.chatpoll-head{display:flex;align-items:center;gap:10px;font-weight:800;font-size:15px}
+.chatpoll-head .grow{flex:1}
+.chatpoll-note{color:var(--muted);font-size:12.5px;line-height:1.5}
+.chatpoll-tools{display:flex;gap:8px;flex-wrap:wrap}
+.chatpoll-send{background:linear-gradient(90deg,#f59e0b,#e8364f);color:#fff;font-weight:800;border-radius:999px;padding:11px 18px;box-shadow:var(--glow)}
+.chatpoll-send:disabled{opacity:.55}
+.bubble.has-poll{min-width:min(260px,72vw)}
+.chatpoll-card{display:flex;flex-direction:column;gap:8px;white-space:normal}
+.chatpoll-tag{font-size:11px;font-weight:850;letter-spacing:.12em;text-transform:uppercase;opacity:.85}
+.chatpoll-q{font-weight:800;font-size:16px;line-height:1.4}
+.chatpoll-opt{position:relative;overflow:hidden;text-align:left;width:100%;padding:11px 13px;border-radius:13px;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.35);color:#fff;font-weight:700;font-size:14.5px}
+.chatpoll-opt .fill{position:absolute;inset:0;background:rgba(255,255,255,.28);transform-origin:left}
+.chatpoll-opt .row{position:relative;display:flex;justify-content:space-between;gap:10px}
+.chatpoll-opt.mine{border-color:#fff;box-shadow:0 0 0 2px rgba(255,255,255,.75)}
+.chatpoll-opt:disabled{opacity:.65}
+.chatpoll-meta{font-size:12px;opacity:.88}
 .msg-voice-btn.recording{background:linear-gradient(135deg,#e8364f,#b41432);border-color:transparent;color:#fff;animation:voicePulse 1.1s ease-in-out infinite}
 @keyframes voicePulse{0%,100%{box-shadow:0 0 0 0 rgba(232,54,79,.55)}50%{box-shadow:0 0 0 9px rgba(232,54,79,0)}}
 .voice-note{display:flex;flex-direction:column;gap:2px}
@@ -877,7 +899,9 @@ var state = {
   chatWallpapers: {}, wallpaperOpen: false, wallpaperScope: "chat",
   msgSearchQuery: "", msgSearchResults: [], msgSearchTotal: 0,
   msgSearchScanned: 0, msgSearchLoading: false, msgSearchError: "",
-  msgSearchSearched: false
+  msgSearchSearched: false,
+  msgPollOpen: false, msgPollQ: "", msgPollOpts: ["", ""],
+  msgPollBusy: false, msgPollVoting: {}
 };
 var feedChannel = null, msgChannel = null, badgeSeq = 0;
 
@@ -4090,8 +4114,8 @@ function conversationHtml(){
   var visible = state.messages.filter(function(m){ return !isMsgMarker(m.body); });
   var seenIdx = seenUpToIndex(visible), lastOwnIdx = -1;
   visible.forEach(function(m, i){ if (m.sender_id === state.me.id) lastOwnIdx = i; });
-  if (!visible.length) h += '<p class="empty">No messages yet. Say hello 👋<br>Tap 📷 to send a picture, 🎙️ for a voice note, or 🎨 up top for a chat wallpaper.</p>';
-  else h += '<p class="note" style="text-align:center;padding:0 10px 4px">📷 picture · 🎙️ voice note · 😊 React, ↩️ Reply, 📌 Pin, ↪️ Forward or ⭐ Star under any message · 🎨 up top for a chat wallpaper · ✓ sent, blue ✓✓ seen · your own messages can be ✏️ edited or 🗑️ deleted</p>';
+  if (!visible.length) h += '<p class="empty">No messages yet. Say hello 👋<br>Tap 📷 to send a picture, 🎙️ for a voice note, 📊 to start a poll, or 🎨 up top for a chat wallpaper.</p>';
+  else h += '<p class="note" style="text-align:center;padding:0 10px 4px">📷 picture · 🎙️ voice note · 📊 poll · 😊 React, ↩️ Reply, 📌 Pin, ↪️ Forward or ⭐ Star under any message · 🎨 up top for a chat wallpaper · ✓ sent, blue ✓✓ seen · your own messages can be ✏️ edited or 🗑️ deleted</p>';
   h += visible.map(function(m, idx){
     var mine = m.sender_id === state.me.id;
     var fwd = msgForward(m.body);
@@ -4100,6 +4124,7 @@ function conversationHtml(){
     var picUrl = pic ? (pic.url || state.msgImages[pic.postId]) : null;
     var voice = pic ? null : msgVoice(m.body);
     var voiceUrl = voice ? (voice.url || state.msgVoices[voice.postId]) : null;
+    var chatPoll = (!pic && !voice) ? msgChatPoll(m.body) : null;
     var inner = voice
       ? '<span class="voice-note"><span class="voice-meta">🎙️ Voice note · ' + voiceDurLabel(voice.dur) + '</span>'
         + (voiceUrl
@@ -4115,12 +4140,13 @@ function conversationHtml(){
           : '<span class="msg-caption">'+(pic.postId in state.msgImages
               ? "📷 Picture unavailable" : "📷 Loading picture…")+'</span>')
         + (pic.caption ? '<span class="msg-caption">'+esc(pic.caption)+'</span>' : '')
+      : chatPoll ? chatPollHtml(m, chatPoll)
       : esc(stripMsgEdited(reply ? reply.rest : (fwd ? fwd.rest : m.body)).text);
     var quote = reply
       ? '<button class="msg-quote" data-action="msg-reply-jump" data-id="'+esc(reply.target)+'" aria-label="Jump to the original message from '+esc(reply.name)+'">'
         + '<span class="q-name">↩️ '+esc(reply.name)+'</span><span class="q-text">'+esc(reply.snippet)+'</span></button>'
       : '';
-    return '<div class="msg-wrap '+(mine?"me":"them")+'" id="msg-'+esc(m.id)+'"><div class="bubble '+(mine?"me":"them")+(pic?" has-img":"")+'">'+quote+(fwd ? '<span class="fwd-label">↪️ Forwarded</span>' : '')+inner
+    return '<div class="msg-wrap '+(mine?"me":"them")+'" id="msg-'+esc(m.id)+'"><div class="bubble '+(mine?"me":"them")+(pic?" has-img":"")+(chatPoll?" has-poll":"")+'">'+quote+(fwd ? '<span class="fwd-label">↪️ Forwarded</span>' : '')+inner
       + '<span class="t">'+(isStarredMsg(m.id) ? '<span class="msg-star-mark" title="Starred">⭐ </span>' : '')+clockTime(m.created_at)+(isEditedMsg(m.body) ? " · edited ✏️" : "")
       + (mine ? (idx <= seenIdx ? ' <span class="tick-seen" title="Seen">✓✓</span>' : ' <span title="Sent">✓</span>') : "")
       + '</span></div>'
@@ -4153,11 +4179,14 @@ function conversationHtml(){
       + '<button class="msg-img-remove" data-action="msg-reply-cancel" aria-label="Cancel reply">✕</button></div>';
   }
   h += forwardPanelHtml();
+  h += chatPollPanelHtml();
   h += '<div class="msg-form">' 
     + '<button class="msg-photo-btn" data-action="msg-img-attach" aria-label="Send a picture"'
     + (state.msgImageBusy || state.msgSending || state.voiceRecording ? ' disabled' : '')+'>'+(state.msgImageBusy ? "…" : "📷")+'</button>'
     + '<button class="msg-voice-btn'+(state.voiceRecording ? " recording" : "")+'" data-action="'+(state.voiceRecording ? "msg-voice-stop" : "msg-voice-start")+'" aria-label="'+(state.voiceRecording ? "Stop recording" : "Record a voice note")+'"'
     + (state.msgSending || state.msgImageBusy ? ' disabled' : '')+'>'+(state.voiceRecording ? "⏹" : "🎙️")+'</button>'
+    + '<button class="msg-poll-btn'+(state.msgPollOpen ? " open" : "")+'" data-action="msg-poll-toggle" aria-label="Start a chat poll" aria-expanded="'+(state.msgPollOpen ? "true" : "false")+'"'
+    + (state.msgSending || state.msgImageBusy || state.voiceRecording || state.msgPollBusy ? ' disabled' : '')+'>📊</button>'
     + '<input id="msg-input" placeholder="'+(state.voiceRecording ? "Recording…" : (state.msgImage || state.msgVoice) ? "Caption (optional)…" : state.msgReplyTo ? "Reply…" : "Message…")+'" maxlength="4000" value="'+esc(state.msgDraft)+'"'+(state.voiceRecording ? " disabled" : "")+'>'
     + '<input type="file" id="msg-image-input" class="file-input" accept="image/*" aria-label="Choose a picture to send">'
     + '<button class="mic-btn" data-action="send-msg" aria-label="Send"'
@@ -4206,8 +4235,10 @@ function renderKeepMsgFocus(){
   if (draft) state.msgDraft = draft.value;
   var editBox = document.getElementById("edit-msg-input");
   if (editBox) state.editMsgText = editBox.value;
+  captureMsgPollInputs();
   render();
-  if (activeId === "msg-input" || activeId === "edit-msg-input") refocus(activeId);
+  if (activeId === "msg-input" || activeId === "edit-msg-input"
+      || (activeId && activeId.indexOf("msg-poll-") === 0)) refocus(activeId);
 }
 function onTypingBroadcast(convId, payload){
   if (!payload || !state.me || payload.user_id === state.me.id) return;
@@ -4228,7 +4259,7 @@ function typingHtml(){
     + '<div class="typing-label">' + name + ' is typing…</div>';
 }
 async function openConversation(conv){
-  state.activeConv = conv; state.chatsError = ""; state.msgDraft = state.pendingMsgDraft || ""; state.pendingMsgDraft = ""; state.msgReactPicker = null; state.msgReplyTo = null; state.msgFwdId = null; state.msgFwdBusy = false; state.wallpaperOpen = false; state.wallpaperScope = "chat";
+  state.activeConv = conv; state.chatsError = ""; state.msgDraft = state.pendingMsgDraft || ""; state.pendingMsgDraft = ""; state.msgReactPicker = null; state.msgReplyTo = null; state.msgFwdId = null; state.msgFwdBusy = false; state.wallpaperOpen = false; state.msgPollOpen = false; state.msgPollQ = ""; state.msgPollOpts = ["", ""]; state.msgPollBusy = false; state.wallpaperScope = "chat";
   state.editMsgId = null; state.editMsgText = ""; state.editMsgError = ""; state.deleteMsgArmId = null; state.msgNote = "";
   state.msgImage = null; state.msgImagePostId = null; state.msgImageView = null;
   cancelVoiceRecording(); state.msgVoice = null; state.msgVoicePostId = null; state.msgVoiceDur = 0;
@@ -4326,7 +4357,7 @@ function rebuildEditedMsgBody(m, text){
   else {
     core = text;
     if (msgReply(core)) core = "\u200b" + core;
-    else if (msgForward(core) || msgReaction(core) || msgSeen(core) || msgPin(core) || msgImage(core) || msgVoice(core) || isEditedMsg(core)) core += "\u200b";
+    else if (msgForward(core) || msgReaction(core) || msgSeen(core) || msgPin(core) || msgImage(core) || msgVoice(core) || msgChatPoll(core) || msgChatPollVote(core) || isEditedMsg(core)) core += "\u200b";
   }
   return prefix + core + MSG_EDITED_SUFFIX;
 }
@@ -4346,7 +4377,7 @@ function msgEditHtml(m){
 }
 function startEditMsg(id){
   var m = state.messages.find(function(x){ return String(x.id) === String(id); });
-  if (!m || m.sender_id !== state.me.id || isMsgMarker(m.body)) return;
+  if (!m || m.sender_id !== state.me.id || isMsgMarker(m.body) || msgChatPoll(m.body)) return;
   state.msgDraft = val("msg-input") || state.msgDraft;
   state.editMsgId = String(id); state.editMsgText = editableMsgText(m);
   state.editMsgError = ""; state.deleteMsgArmId = null; state.msgReactPicker = null; state.msgNote = "";
@@ -4415,8 +4446,10 @@ async function deleteOwnMsg(id){
   if (state.editMsgId === String(id)){ state.editMsgId = null; state.editMsgText = ""; }
   if (state.activeConv.local_only){
     state.messages = state.messages.filter(function(x){
-      var r = msgReaction(x.body);
-      return String(x.id) !== String(id) && !(r && String(r.target) === String(id));
+      var r = msgReaction(x.body), pv = msgChatPollVote(x.body);
+      return String(x.id) !== String(id)
+        && !(r && String(r.target) === String(id))
+        && !(pv && String(pv.target) === String(id));
     });
     state.activeConv.local_messages = state.messages;
     state.msgNote = "Message deleted 🗑️";
@@ -4505,6 +4538,8 @@ function msgPreview(body){
   if (pic) return tag + "📷 Picture" + (pic.caption ? ": " + pic.caption : "");
   var voice = msgVoice(body);
   if (voice) return tag + "🎙️ Voice note · " + voiceDurLabel(voice.dur) + (voice.caption ? ": " + voice.caption : "");
+  var chatPoll = msgChatPoll(body);
+  if (chatPoll) return tag + "📊 Poll: " + chatPoll.question;
   return tag + stripMsgEdited(reply ? reply.rest : (fwd ? fwd.rest : (body || ""))).text;
 }
 /* Fetch picture URLs for any picture messages not cached yet. */
@@ -4765,7 +4800,7 @@ async function sendMessage(){
     body = "[[LINKUP_MSG_IMG:" + state.msgImagePostId + "|" + encodeURIComponent(caption) + "]]";
   } else if (msgReply(body) || msgForward(body)){
     body = "\u200b" + body; /* typed reply/forward marker stays a normal message */
-  } else if (msgReaction(body) || msgSeen(body) || msgPin(body) || msgImage(body) || msgVoice(body) || isEditedMsg(body)){
+  } else if (msgReaction(body) || msgSeen(body) || msgPin(body) || msgImage(body) || msgVoice(body) || msgChatPoll(body) || msgChatPollVote(body) || isEditedMsg(body)){
     body += "\u200b"; /* typed marker stays a normal message */
   }
   if (state.msgReplyTo) body = msgReplyPrefix(state.msgReplyTo) + body;
@@ -4804,6 +4839,225 @@ async function sendMessage(){
   }
   render(); scrollMessages();
   var el = document.getElementById("msg-input"); if (el) el.focus();
+}
+
+/* ---------- Chat polls 📊💬 ----------
+   Tap 📊 in any chat, write a question + 2–4 options, send —
+   the poll lands as a card in the chat and BOTH people can
+   vote (tap an option; tap yours again to remove your vote;
+   tap another to change it). Real cross-user votes with no
+   schema change: the poll message body is one hidden marker
+   [[LINKUP_MSG_POLL:<question>|<option>|…]] (each part
+   URL-encoded) and each vote is a hidden-marker row
+   [[LINKUP_MSG_POLL_VOTE:<pollMessageId>:<option|none>]],
+   latest per person wins — same pattern as message
+   reactions. Vote rows never show as bubbles, never become
+   the chat-list preview, never count as unread/streak and
+   never notify; typing a marker yourself sends it as a
+   normal message. Forwarding a poll starts a fresh poll
+   (no votes carried over); a poll cannot be edited (delete
+   it and send a new one). Device-local chats poll on the
+   device. If a save fails, the app says so plainly and
+   reloads the real state — nothing is faked. */
+function msgChatPoll(body){
+  var text = String(body || "");
+  var f = msgForward(text); if (f) text = f.rest;
+  var r = msgReply(text); if (r) text = r.rest;
+  text = stripMsgEdited(text).text;
+  var m = text.match(/^\[\[LINKUP_MSG_POLL:([^\]]*)\]\]$/);
+  if (!m) return null;
+  var parts;
+  try { parts = m[1].split("|").map(function(s){ return decodeURIComponent(s); }); }
+  catch(e){ return null; }
+  if (parts.length < 3 || parts.length > 5) return null;
+  var question = parts[0].trim(), options = parts.slice(1).map(function(s){ return s.trim(); });
+  if (!question || question.length > 140) return null;
+  if (options.some(function(o){ return !o || o.length > 60; })) return null;
+  var seen = {};
+  for (var i = 0; i < options.length; i++){
+    var k = options[i].toLowerCase();
+    if (seen[k]) return null;
+    seen[k] = true;
+  }
+  return { question: question, options: options };
+}
+function msgChatPollVote(body){
+  var m = String(body || "").match(/^\[\[LINKUP_MSG_POLL_VOTE:([A-Za-z0-9-]{1,80}):(none|[0-3])\]\]$/);
+  return m ? { target: m[1], opt: m[2] === "none" ? null : Number(m[2]) } : null;
+}
+function chatPollVotes(id, optionCount){
+  var latest = {};
+  state.messages.filter(function(m){
+      var v = msgChatPollVote(m.body);
+      return v && String(v.target) === String(id);
+    })
+    .sort(function(a, b){ return new Date(a.created_at) - new Date(b.created_at); })
+    .forEach(function(m){ latest[m.sender_id] = msgChatPollVote(m.body).opt; });
+  var counts = [], mine = null, total = 0, i;
+  for (i = 0; i < optionCount; i++) counts.push(0);
+  Object.keys(latest).forEach(function(uid){
+    var opt = latest[uid];
+    if (opt === null || opt >= optionCount) return;
+    counts[opt]++; total++;
+    if (uid === state.me.id) mine = opt;
+  });
+  return { counts: counts, mine: mine, total: total };
+}
+function chatPollHtml(m, poll){
+  var v = chatPollVotes(m.id, poll.options.length);
+  var best = Math.max.apply(null, v.counts.concat([0]));
+  var busy = !!state.msgPollVoting[String(m.id)];
+  var h = '<span class="chatpoll-card"><span class="chatpoll-tag">📊 Chat poll</span>'
+    + '<span class="chatpoll-q">' + esc(poll.question) + '</span>';
+  h += poll.options.map(function(opt, i){
+    var pct = v.total ? Math.round(v.counts[i] * 100 / v.total) : 0;
+    var mine = v.mine === i;
+    return '<button class="chatpoll-opt' + (mine ? " mine" : "") + '" data-action="msg-poll-vote" data-id="' + esc(m.id)
+      + '" data-opt="' + i + '" aria-pressed="' + mine + '" aria-label="Vote for ' + esc(opt) + '"'
+      + (busy ? " disabled" : "") + '>'
+      + '<span class="fill" style="width:' + pct + '%"></span>'
+      + '<span class="row"><span>' + esc(opt) + (mine ? " ✓" : "")
+      + (v.total && v.counts[i] === best ? " 👑" : "") + '</span>'
+      + (v.total ? '<span>' + pct + '% · ' + v.counts[i] + '</span>' : '') + '</span></button>';
+  }).join("");
+  h += '<span class="chatpoll-meta">' + (busy ? "Saving your vote…"
+      : v.total + (v.total === 1 ? " vote" : " votes")
+        + (v.mine === null ? " · tap an option to vote" : " · tap yours again to remove your vote"))
+    + '</span></span>';
+  return h;
+}
+function captureMsgPollInputs(){
+  var q = document.getElementById("msg-poll-q");
+  if (q) state.msgPollQ = q.value;
+  state.msgPollOpts = state.msgPollOpts.map(function(old, i){
+    var el = document.getElementById("msg-poll-opt-" + i);
+    return el ? el.value : old;
+  });
+}
+function chatPollPanelHtml(){
+  if (!state.msgPollOpen || !state.activeConv) return "";
+  var busy = state.msgPollBusy;
+  var h = '<div class="chatpoll-panel" role="group" aria-label="Create a chat poll">'
+    + '<div class="chatpoll-head"><span class="grow">📊 New chat poll</span>'
+    + '<button class="msg-img-remove" data-action="msg-poll-cancel" aria-label="Cancel poll"'
+    + (busy ? " disabled" : "") + '>✕</button></div>'
+    + '<input id="msg-poll-q" placeholder="Ask a question…" maxlength="140" value="' + esc(state.msgPollQ) + '" aria-label="Poll question">'
+    + state.msgPollOpts.map(function(opt, i){
+        return '<input id="msg-poll-opt-' + i + '" placeholder="Option ' + (i + 1)
+          + (i < 2 ? "" : " (optional)") + '" maxlength="60" value="' + esc(opt)
+          + '" aria-label="Poll option ' + (i + 1) + '">';
+      }).join("")
+    + '<div class="chatpoll-tools">'
+    + (state.msgPollOpts.length < 4
+        ? '<button class="attach-btn" data-action="msg-poll-add"' + (busy ? " disabled" : "") + '>＋ Add option</button>' : '')
+    + '<button class="chatpoll-send" data-action="msg-poll-send"' + (busy ? " disabled" : "") + '>'
+    + (busy ? "Sending…" : "📊 Send poll") + '</button></div>'
+    + '<p class="chatpoll-note">Both of you can vote in this chat — tap an option on the poll card, tap yours again to remove your vote.</p></div>';
+  return h;
+}
+async function createChatPoll(){
+  if (!state.activeConv || state.msgPollBusy) return;
+  captureMsgPollInputs();
+  state.msgDraft = val("msg-input") || state.msgDraft;
+  var question = state.msgPollQ.trim();
+  var options = state.msgPollOpts.map(function(o){ return o.trim(); })
+    .filter(function(o){ return !!o; });
+  var lower = options.map(function(o){ return o.toLowerCase(); });
+  var dup = lower.some(function(o, i){ return lower.indexOf(o) !== i; });
+  if (state.msgImage || state.msgVoice || state.msgReplyTo){
+    state.chatsError = "Send or remove the attached picture / voice note / reply first, then send your poll 📊 It is still here.";
+    render(); return;
+  }
+  if (!question || options.length < 2 || dup){
+    state.chatsError = !question
+      ? "Your poll needs a question 📊 Write one, then tap Send poll."
+      : dup ? "Two options say the same thing 📊 Make each option different, then tap Send poll."
+      : "Your poll needs at least 2 options 📊 Fill in Option 1 and Option 2, then tap Send poll.";
+    render();
+    var bad = document.getElementById(!question ? "msg-poll-q" : "msg-poll-opt-1");
+    if (bad) bad.focus();
+    return;
+  }
+  var body = "[[LINKUP_MSG_POLL:" + [question].concat(options)
+    .map(function(s){ return encodeURIComponent(s); }).join("|") + "]]";
+  state.msgPollBusy = true; state.chatsError = ""; render();
+  if (state.activeConv.local_only){
+    var localMsg = { id: "local-" + Date.now(), conversation_id: state.activeConv.id,
+      sender_id: state.me.id, body: body, created_at: new Date().toISOString() };
+    state.messages.push(localMsg);
+    state.activeConv.local_messages = state.messages;
+    state.activeConv.last_message = msgPreview(body);
+    state.activeConv.last_at = localMsg.created_at;
+    state.msgPollBusy = false; state.msgPollOpen = false;
+    state.msgPollQ = ""; state.msgPollOpts = ["", ""];
+    state.msgNote = "📊 Poll sent — tap an option on the card to vote.";
+    render(); scrollMessages(); return;
+  }
+  var res = await sb.from("messages")
+    .insert({ conversation_id: state.activeConv.id, sender_id: state.me.id, body: body })
+    .select().single();
+  state.msgPollBusy = false;
+  if (res.error || !res.data){
+    state.chatsError = "That poll did not send"
+      + (res.error && res.error.message ? " (" + res.error.message + ")" : "")
+      + " — it is still here, check your connection and tap Send poll again.";
+    render(); return;
+  }
+  if (!state.messages.some(function(m){ return m.id === res.data.id; }))
+    state.messages.push(res.data);
+  state.msgPollOpen = false; state.msgPollQ = ""; state.msgPollOpts = ["", ""];
+  state.msgNote = "📊 Poll sent — tap an option on the card to vote.";
+  render(); scrollMessages();
+}
+async function voteChatPoll(id, opt){
+  if (!state.activeConv || state.msgPollVoting[String(id)]) return;
+  var m = state.messages.find(function(x){ return String(x.id) === String(id); });
+  var poll = m && msgChatPoll(m.body);
+  if (!poll || !(opt >= 0 && opt < poll.options.length)) return;
+  captureMsgPollInputs();
+  var prev = chatPollVotes(id, poll.options.length).mine;
+  var next = (prev === opt) ? null : opt;
+  state.messages = state.messages.filter(function(x){
+    var v = msgChatPollVote(x.body);
+    return !(v && String(v.target) === String(id) && x.sender_id === state.me.id);
+  });
+  state.messages.push({ id: "local-pollvote-" + Date.now(),
+    conversation_id: state.activeConv.id, sender_id: state.me.id,
+    body: "[[LINKUP_MSG_POLL_VOTE:" + id + ":" + (next === null ? "none" : next) + "]]",
+    created_at: new Date().toISOString() });
+  if (state.activeConv.local_only){
+    state.activeConv.local_messages = state.messages;
+    state.chatsError = "";
+    state.msgNote = next === null ? "📊 Vote removed." : "📊 You voted for “" + poll.options[next] + "”.";
+    render(); return;
+  }
+  state.msgPollVoting[String(id)] = true; render();
+  var old = await sb.from("messages").select("id,body")
+    .eq("conversation_id", state.activeConv.id).eq("sender_id", state.me.id);
+  var mine = (old.data || []).filter(function(x){
+    var v = msgChatPollVote(x.body);
+    return v && String(v.target) === String(id);
+  });
+  var failed = !!old.error, i;
+  for (i = 0; i < mine.length; i++){
+    var del = await sb.from("messages").delete().eq("id", mine[i].id);
+    if (del.error) failed = true;
+  }
+  var ins = await sb.from("messages").insert({ conversation_id: state.activeConv.id,
+    sender_id: state.me.id,
+    body: "[[LINKUP_MSG_POLL_VOTE:" + id + ":" + (next === null ? "none" : next) + "]]" });
+  if (ins.error) failed = true;
+  delete state.msgPollVoting[String(id)];
+  if (failed){
+    state.msgNote = "";
+    state.chatsError = "That vote could not be saved — check your connection and tap the option again.";
+    await refreshMessages();
+  } else {
+    state.chatsError = "";
+    state.msgNote = next === null ? "📊 Vote removed." : "📊 You voted for “" + poll.options[next] + "”.";
+    await refreshMessages();
+  }
+  render();
 }
 
 /* ---------- Forward a message ↪️💬 ----------
@@ -5045,9 +5299,9 @@ function msgReactHtml(m){
   if (m.sender_id === state.me.id){
     var armed = state.deleteMsgArmId === String(m.id);
     var deleting = state.deleteMsgBusyId === String(m.id);
-    h += '<button class="msg-react-add" data-action="msg-edit" data-id="'+m.id
-      +'" aria-label="Edit your message">✏️ Edit</button>'
-      + '<button class="msg-react-add'+(armed ? " armed" : "")+'" data-action="msg-delete" data-id="'+m.id
+    if (!msgChatPoll(m.body)) h += '<button class="msg-react-add" data-action="msg-edit" data-id="'+m.id
+      +'" aria-label="Edit your message">✏️ Edit</button>';
+    h += '<button class="msg-react-add'+(armed ? " armed" : "")+'" data-action="msg-delete" data-id="'+m.id
       +'" aria-label="'+(armed ? "Tap again to delete your message for everyone" : "Delete your message")+'"'
       +(deleting ? " disabled" : "")+'>'+(deleting ? "Deleting…" : armed ? "🗑️ Delete? Tap again" : "🗑️ Delete")+'</button>';
   }
@@ -5721,7 +5975,7 @@ function msgSeen(body){
   var m = String(body || "").match(/^\[\[LINKUP_MSG_SEEN:([A-Za-z0-9-]{1,80})\]\]$/);
   return m ? { upTo: m[1] } : null;
 }
-function isMsgMarker(body){ return !!msgReaction(body) || !!msgSeen(body) || !!msgPin(body); }
+function isMsgMarker(body){ return !!msgReaction(body) || !!msgSeen(body) || !!msgPin(body) || !!msgChatPollVote(body); }
 /* rows: one conversation, newest first. Unread = their visible
    messages newer than my latest seen marker (all of them if I
    have never opened the chat). */
@@ -6075,7 +6329,7 @@ app.addEventListener("click", function(e){
     var conv = state.conversations.find(function(c){ return c.id === id; });
     if (conv) openConversation(conv);
   }
-  else if (action === "back-chats"){ stopTypingSignal(); state.typingFrom = null; cancelVoiceRecording(); state.activeConv = null; state.msgDraft = ""; state.msgReactPicker = null; state.msgReplyTo = null; state.msgImage = null; state.msgImagePostId = null; state.msgImageView = null; state.msgVoice = null; state.msgVoicePostId = null; state.msgVoiceDur = 0; state.editMsgId = null; state.deleteMsgArmId = null; state.msgNote = ""; state.wallpaperOpen = false; render(); loadConversations().then(render); }
+  else if (action === "back-chats"){ stopTypingSignal(); state.typingFrom = null; cancelVoiceRecording(); state.activeConv = null; state.msgDraft = ""; state.msgReactPicker = null; state.msgReplyTo = null; state.msgImage = null; state.msgImagePostId = null; state.msgImageView = null; state.msgVoice = null; state.msgVoicePostId = null; state.msgVoiceDur = 0; state.editMsgId = null; state.deleteMsgArmId = null; state.msgNote = ""; state.wallpaperOpen = false; state.msgPollOpen = false; state.msgPollQ = ""; state.msgPollOpts = ["", ""]; render(); loadConversations().then(render); }
   else if (action === "msg-voice-start") startVoiceRecording("msg");
   else if (action === "post-voice-start"){ state.composerText = val("composer") || state.composerText; startVoiceRecording("post"); }
   else if (action === "post-voice-stop") stopVoiceRecording();
@@ -6160,6 +6414,33 @@ app.addEventListener("click", function(e){
   else if (action === "back-chats-list"){ state.tab = "chats"; state.activeConv = null; render(); loadConversations().then(render); }
   else if (action === "starred-open") openStarredMsg(id);
   else if (action === "starred-unstar") unstarMsg(id);
+  else if (action === "msg-poll-toggle"){
+    if (state.msgPollBusy) return;
+    state.msgDraft = val("msg-input") || state.msgDraft;
+    captureMsgPollInputs();
+    state.msgPollOpen = !state.msgPollOpen; state.chatsError = ""; render();
+    if (state.msgPollOpen){ var pq = document.getElementById("msg-poll-q"); if (pq) pq.focus(); }
+  }
+  else if (action === "msg-poll-add"){
+    state.msgDraft = val("msg-input") || state.msgDraft;
+    captureMsgPollInputs();
+    if (state.msgPollOpts.length < 4) state.msgPollOpts.push("");
+    render();
+    var po = document.getElementById("msg-poll-opt-" + (state.msgPollOpts.length - 1));
+    if (po) po.focus();
+  }
+  else if (action === "msg-poll-cancel"){
+    if (state.msgPollBusy) return;
+    state.msgDraft = val("msg-input") || state.msgDraft;
+    state.msgPollOpen = false; state.msgPollQ = ""; state.msgPollOpts = ["", ""];
+    render();
+    var mf2 = document.getElementById("msg-input"); if (mf2) mf2.focus();
+  }
+  else if (action === "msg-poll-send") createChatPoll();
+  else if (action === "msg-poll-vote"){
+    state.msgDraft = val("msg-input") || state.msgDraft;
+    voteChatPoll(id, Number(btn.getAttribute("data-opt")));
+  }
   else if (action === "msg-forward") startForward(id);
   else if (action === "msg-forward-cancel"){
     if (!state.msgFwdBusy){ state.msgDraft = val("msg-input") || state.msgDraft; state.msgFwdId = null; render(); }
@@ -6228,6 +6509,9 @@ app.addEventListener("input", function(e){
     var sc = document.getElementById("story-count");
     if (sc) sc.textContent = e.target.value.length + "/500";
   }
+  if (e.target.id === "msg-poll-q") state.msgPollQ = e.target.value;
+  if (/^msg-poll-opt-\d$/.test(e.target.id))
+    state.msgPollOpts[Number(e.target.id.slice(-1))] = e.target.value;
   if (/^poll-opt-\d$/.test(e.target.id))
     state.pollOptions[Number(e.target.id.slice(-1))] = e.target.value;
   if (e.target.id === "people-search"){ state.peopleSearch = e.target.value; loadPeople(e.target.value); }
