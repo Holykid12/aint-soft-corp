@@ -344,6 +344,14 @@ html[data-theme="light"] .poll-editor input{background:rgba(255,255,255,.92)}
 .cd-editor input:focus{border-color:var(--purple);box-shadow:0 0 0 3px rgba(123,47,247,.2)}
 html[data-theme="light"] .cd-editor input{background:rgba(255,255,255,.92);color-scheme:light}
 .explore-cd{display:block;margin-top:8px;font-weight:750;color:#ff8fa3}
+.spoiler-cover{display:block;width:100%;margin-top:13px;border:1px solid rgba(255,255,255,.14);border-radius:18px;padding:26px 18px;text-align:center;color:#fff;background:linear-gradient(140deg,#191924,#2b1745 55%,#571c87);cursor:pointer;box-shadow:0 10px 26px rgba(0,0,0,.28)}
+.spoiler-cover .sp-emoji{display:block;font-size:34px;line-height:1.2}
+.spoiler-cover .sp-label{display:block;font-size:18px;font-weight:850;margin-top:6px;overflow-wrap:anywhere}
+.spoiler-cover .sp-tap{display:block;font-size:13px;font-weight:750;color:#e6ccff;margin-top:7px}
+.spoiler-bar{display:flex;align-items:center;gap:8px;margin-top:13px}
+.spoiler-tag{font-size:12px;font-weight:850;letter-spacing:.08em;text-transform:uppercase;color:#c99aff}
+.spoiler-hide-btn{margin-left:auto;padding:6px 12px;border-radius:999px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);font-size:13px;font-weight:750;color:var(--muted);cursor:pointer}
+.explore-spoiler{display:block;margin-top:8px;font-weight:750;color:#c99aff}
 .appearance-title{font-size:13px;font-weight:850;letter-spacing:.12em;text-transform:uppercase;color:#ff8fa3;padding:18px 18px 8px}
 .reactions{display:flex;gap:7px;flex-wrap:wrap;margin-top:13px}
 .react-btn{display:flex;align-items:center;gap:5px;padding:7px 12px;border-radius:999px;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.08);font-size:16px;line-height:1;color:var(--muted)}
@@ -895,6 +903,7 @@ var state = {
   theme: "midnight", themeNote: "",
   pollOpen: false, pollOptions: ["", ""], pollVoting: {}, reacting: {},
   cdOpen: false, cdLabel: "", cdWhen: "",
+  spoilerOpen: false, spoilerLabel: "", revealedSpoilers: {},
   stories: [], storiesLoading: false, storiesError: "", storySeen: {},
   storyOpen: false, storyText: "", storyImage: null, storyBusy: false,
   storyHint: "", storyViewer: null, storyNote: "", storyDeleteArm: null,
@@ -1172,11 +1181,12 @@ function quoteMarker(post){
   if (text === "📷") text = "";
   if (!text && parsePostVoice(post.body)) text = "🎙️ Voice post · " + voiceDurLabel(parsePostVoice(post.body).dur);
   if (!text && parsePostCountdown(post.body)) text = "⏳ Countdown: " + parsePostCountdown(post.body).label;
+  if (parsePostSpoiler(post.body)) text = "🙈 Spoiler: " + parsePostSpoiler(post.body).label + " — tap to open and reveal";
   if (text.length > 400) text = text.slice(0, 400) + "…";
   return "[[LINKUP_QUOTE:" + post.id + "|"
     + encodeURIComponent(a.username || "someone") + "|"
     + encodeURIComponent(a.display_name || a.username || "Someone") + "|"
-    + encodeURIComponent(text) + "|" + (postImageUrl(post) ? "1" : "0") + "]]";
+    + encodeURIComponent(text) + "|" + (!parsePostSpoiler(post.body) && postImageUrl(post) ? "1" : "0") + "]]";
 }
 function quoteCardHtml(q, openable){
   var inner = '<span class="quote-tag">🔁 Quoted post</span>'
@@ -1252,7 +1262,7 @@ function postMoodById(id){
   return null;
 }
 function parsePostMood(body){
-  var m = stripPinnedMarker(body).match(/\n?\[\[LINKUP_MOOD:([a-z]+)\]\](?=\n\[\[LINKUP_(?:POLL|QUOTE|BG|VOICEPOST|COUNTDOWN|EDITED)\b|\s*$)/);
+  var m = stripPinnedMarker(body).match(/\n?\[\[LINKUP_MOOD:([a-z]+)\]\](?=\n\[\[LINKUP_(?:POLL|QUOTE|BG|VOICEPOST|COUNTDOWN|SPOILER|EDITED)\b|\s*$)/);
   return m ? postMoodById(m[1]) : null;
 }
 function postMoodHtml(post){
@@ -1371,6 +1381,53 @@ function composerCountdownHtml(){
     + '<button class="attach-btn" data-action="cd-toggle">✕ Remove countdown</button></div>'
     + preview + '</div>';
 }
+/* ---------- Spoiler posts 🙈 ----------
+   Tap 🙈 Spoiler in the composer, give it a warning label
+   ("Football result ⚽", "Surprise inside 🎁") and the post
+   lands hidden behind a cover card for everyone else — the
+   words and picture are not rendered at all until they tap
+   to reveal (and they can hide it again). You always see
+   your own. Stored as a hidden
+   [[LINKUP_SPOILER:<label>]] marker at the end of the body —
+   no schema change; it combines with text, a picture and
+   mood, editing/pinning keep it, and typing the marker
+   yourself stays plain text. Explore, quote reposts, share
+   snippets, mention notifications and trending hashtags
+   never leak the hidden words. Text/picture/mood only: no
+   poll/repost/voice/colour background/countdown. */
+function parsePostSpoiler(body){
+  var m = stripPinnedMarker(body).match(/\n?\[\[LINKUP_SPOILER:([^\]]*)\]\]\s*$/);
+  if (!m) return null;
+  var label;
+  try { label = decodeURIComponent(m[1]); } catch(e){ return null; }
+  label = String(label || "").trim();
+  if (label.length > 60) return null;
+  return { label: label || "Spoiler" };
+}
+function spoilerMarker(label){
+  return "[[LINKUP_SPOILER:" + encodeURIComponent(String(label || "").trim()) + "]]";
+}
+function isSpoilerRevealed(post){
+  if (!parsePostSpoiler(post.body)) return true;
+  if (state.me && post.author_id === state.me.id) return true;
+  return !!state.revealedSpoilers[String(post.id)];
+}
+function spoilerCoverHtml(post){
+  var sp = parsePostSpoiler(post.body);
+  if (!sp) return '';
+  return '<button class="spoiler-cover" data-action="spoiler-reveal" data-id="' + post.id
+    + '" aria-label="Reveal spoiler: ' + esc(sp.label) + '">'
+    + '<span class="sp-emoji">🙈</span>'
+    + '<span class="sp-label">' + esc(sp.label) + '</span>'
+    + '<span class="sp-tap">Tap to reveal 👀</span></button>';
+}
+function composerSpoilerHtml(){
+  if (!state.spoilerOpen) return '';
+  return '<div class="cd-editor"><span class="poll-tag">🙈 Spoiler — hidden until people tap to reveal</span>'
+    + '<input id="spoiler-label" placeholder="Warning label, e.g. Football result ⚽ / Surprise inside 🎁" maxlength="60" value="' + esc(state.spoilerLabel) + '" aria-label="Spoiler warning label">'
+    + '<div class="poll-tools"><button class="attach-btn" data-action="spoiler-toggle">✕ Remove spoiler</button></div>'
+    + '<p class="composer-hint" style="margin:0">Your words' + ' and picture above will sit behind a 🙈 cover card — nobody sees them until they tap. You will always see your own post.</p></div>';
+}
 function cleanBody(body){
   body = stripPinnedMarker(body);
   var story = parseStory(body);
@@ -1381,7 +1438,7 @@ function cleanBody(body){
   text = poll ? poll.question : text;
   var prev;
   do { prev = text;
-    text = text.replace(/\n?\[\[LINKUP_(?:BG:[a-z]+|MOOD:[a-z]+|VOICEPOST:\d+|COUNTDOWN:\d+\|[^\]]*|EDITED|CHATIMG|CHATVOICE|COVER|NOTE)\]\]\s*$/, "");
+    text = text.replace(/\n?\[\[LINKUP_(?:BG:[a-z]+|MOOD:[a-z]+|VOICEPOST:\d+|COUNTDOWN:\d+\|[^\]]*|SPOILER:[^\]]*|EDITED|CHATIMG|CHATVOICE|COVER|NOTE)\]\]\s*$/, "");
   } while (text !== prev);
   return text.trim();
 }
@@ -1402,6 +1459,8 @@ function postMarkerSuffix(body){
   else if (parsePostVoice(text) && (m = text.match(/\n?(\[\[LINKUP_VOICEPOST:\d+\]\])\s*$/)))
     main = "\n" + m[1];
   else if (parsePostCountdown(text) && (m = text.match(/\n?(\[\[LINKUP_COUNTDOWN:\d+\|[^\]]*\]\])\s*$/)))
+    main = "\n" + m[1];
+  else if (parsePostSpoiler(text) && (m = text.match(/\n?(\[\[LINKUP_SPOILER:[^\]]*\]\])\s*$/)))
     main = "\n" + m[1];
   var mood = parsePostMood(text);
   return (mood ? "\n[[LINKUP_MOOD:" + mood.id + "]]" : "") + main;
@@ -1427,7 +1486,8 @@ function rebuildEditedBody(post, newText){
       || text.indexOf("[[LINKUP_BG:") > -1
       || text.indexOf("[[LINKUP_MOOD:") > -1
       || text.indexOf("[[LINKUP_VOICEPOST:") > -1
-      || text.indexOf("[[LINKUP_COUNTDOWN:") > -1)
+      || text.indexOf("[[LINKUP_COUNTDOWN:") > -1
+      || text.indexOf("[[LINKUP_SPOILER:") > -1)
     text += "\u200b"; /* typed markers stay plain text */
   var suffix = postMarkerSuffix(post.body);
   if (!text && postImageUrl(post) && !suffix) text = "📷";
@@ -2179,7 +2239,7 @@ async function saveNote(){
     state.noteError = "Notes are " + NOTE_MAX + " characters max — shorten it a little.";
     render(); return;
   }
-  if (text.indexOf("[[LINKUP_NOTE]]") > -1 || text.indexOf("[[LINKUP_MOOD:") > -1 || text.indexOf("[[LINKUP_VOICEPOST:") > -1 || text.indexOf("[[LINKUP_COUNTDOWN:") > -1) text = text + "\u200b"; /* typed marker stays plain text */
+  if (text.indexOf("[[LINKUP_NOTE]]") > -1 || text.indexOf("[[LINKUP_MOOD:") > -1 || text.indexOf("[[LINKUP_VOICEPOST:") > -1 || text.indexOf("[[LINKUP_COUNTDOWN:") > -1 || text.indexOf("[[LINKUP_SPOILER:") > -1) text = text + "\u200b"; /* typed marker stays plain text */
   state.noteBusy = true; state.noteError = ""; render();
   var res = await sb.from("posts")
     .insert({ author_id: state.me.id, body: text + "\n[[LINKUP_NOTE]]" })
@@ -2627,7 +2687,7 @@ async function createStory(){
     var ta = document.getElementById("story-text"); if (ta) ta.focus();
     return;
   }
-  if (parseStory(text) || text.indexOf("[[LINKUP_CHATIMG]]") > -1 || text.indexOf("[[LINKUP_CHATVOICE]]") > -1 || text.indexOf("[[LINKUP_COVER]]") > -1 || text.indexOf("[[LINKUP_NOTE]]") > -1 || text.indexOf("[[LINKUP_MOOD:") > -1 || text.indexOf("[[LINKUP_VOICEPOST:") > -1 || text.indexOf("[[LINKUP_COUNTDOWN:") > -1) text = text + "\u200b"; /* typed marker stays plain text */
+  if (parseStory(text) || text.indexOf("[[LINKUP_CHATIMG]]") > -1 || text.indexOf("[[LINKUP_CHATVOICE]]") > -1 || text.indexOf("[[LINKUP_COVER]]") > -1 || text.indexOf("[[LINKUP_NOTE]]") > -1 || text.indexOf("[[LINKUP_MOOD:") > -1 || text.indexOf("[[LINKUP_VOICEPOST:") > -1 || text.indexOf("[[LINKUP_COUNTDOWN:") > -1 || text.indexOf("[[LINKUP_SPOILER:") > -1) text = text + "\u200b"; /* typed marker stays plain text */
   state.storyText = text; state.storyHint = ""; state.storyBusy = true; render();
   var row = { author_id: state.me.id, body: (text || "📷") + "\n[[LINKUP_STORY]]" };
   var res;
@@ -2846,6 +2906,8 @@ function postHtml(post, rank){
   var a = post.author || {};
   var img = postImageUrl(post);
   var saved = isSaved(post.id);
+  var spoiler = parsePostSpoiler(post.body);
+  var spoilerHidden = !!spoiler && !isSpoilerRevealed(post);
   var s = '<article class="post'+(state.highlightPostId === post.id ? ' post-highlight' : '')+'" data-post-anchor="'+post.id+'">' + (rank ? '<span class="top-rank">🔥 #'+rank+' on Linkup</span>' : '')
     + (isPinnedPost(post.body) ? '<span class="pinned-badge">📌 Pinned to profile</span>' : '')
     + (isCloseFriend(post.author_id) ? '<span class="close-badge">⭐ Close friend</span>' : '')
@@ -2863,12 +2925,16 @@ function postHtml(post, rank){
           + (parsePostMood(post.body) ? '<p class="edit-post-note">😊 Your mood (' + parsePostMood(post.body).label + ') stays on this post.</p>' : '')
           + (parsePostVoice(post.body) ? '<p class="edit-post-note">🎙️ Your voice post (' + voiceDurLabel(parsePostVoice(post.body).dur) + ') stays — you are editing the caption.</p>' : '')
           + (parsePostCountdown(post.body) ? '<p class="edit-post-note">⏳ Your countdown (' + esc(parsePostCountdown(post.body).label) + ') stays — you are editing the words above it.</p>' : '')
+          + (spoiler ? '<p class="edit-post-note">🙈 Your spoiler cover (' + esc(spoiler.label) + ') stays — you are editing the hidden words.</p>' : '')
           + (state.editPostError ? '<p class="edit-post-error">'+esc(state.editPostError)+'</p>' : '')
           + '<div class="edit-post-row"><button class="edit-cancel-btn" data-action="edit-post-cancel">Cancel</button>'
           + '<button class="edit-save-btn" data-action="edit-post-save" data-id="'+post.id+'" '+(state.editPostBusy ? "disabled" : "")+'>'
           + (state.editPostBusy ? "Saving…" : "Save ✓")+'</button></div></div>'
-        : (postBgCardHtml(post) || ((cleanBody(post.body) && !(img && cleanBody(post.body) === "📷")) ? '<p class="post-body">'+richText(cleanBody(post.body))+'</p>' : '')))
-    + (img ? '<img class="post-img" src="'+esc(img)+'" alt="Post picture" loading="lazy">' : '')
+        : spoilerHidden ? spoilerCoverHtml(post)
+        : ((spoiler ? '<div class="spoiler-bar"><span class="spoiler-tag">🙈 ' + esc(spoiler.label) + '</span>'
+              + ((state.me && post.author_id === state.me.id) ? '' : '<button class="spoiler-hide-btn" data-action="spoiler-hide" data-id="'+post.id+'">🙈 Hide again</button>') + '</div>' : '')
+           + (postBgCardHtml(post) || ((cleanBody(post.body) && !(img && cleanBody(post.body) === "📷")) ? '<p class="post-body">'+richText(cleanBody(post.body))+'</p>' : ''))))
+    + (img && !spoilerHidden ? '<img class="post-img" src="'+esc(img)+'" alt="Post picture" loading="lazy">' : '')
     + postVoiceHtml(post)
     + postCountdownHtml(post)
     + pollHtml(post)
@@ -3055,12 +3121,13 @@ function persistComposerAutosave(){
 function clearComposerForDraft(){
   state.composerText = ""; state.composerMood = null; state.composerBg = null;
   state.pollOpen = false; state.pollOptions = ["", ""]; state.cdOpen = false; state.cdLabel = ""; state.cdWhen = ""; state.composerHint = "";
+  state.spoilerOpen = false; state.spoilerLabel = "";
   persistComposerAutosave();
 }
 function saveCurrentDraft(){
   state.composerText = val("composer") || state.composerText;
-  if (state.composerImage || state.composerVoice || state.quotePost || state.cdOpen){
-    state.composerHint = "Drafts save words, feeling, background and poll options — not a picture, voice post, repost or countdown. Post or remove that part first, then save the draft ✍️";
+  if (state.composerImage || state.composerVoice || state.quotePost || state.cdOpen || state.spoilerOpen){
+    state.composerHint = "Drafts save words, feeling, background and poll options — not a picture, voice post, repost, countdown or spoiler. Post or remove that part first, then save the draft ✍️";
     state.draftsOpen = true; render(); return;
   }
   var snap = currentDraftSnapshot();
@@ -3161,6 +3228,7 @@ function feedHtml(){
     + composerMoodHtml()
     + composerVoiceHtml()
     + composerCountdownHtml()
+    + composerSpoilerHtml()
     + (state.composerImage ? '<div class="composer-preview"><img src="'+esc(state.composerImage)+'" alt="Picture to post">'
         + '<button class="preview-remove" data-action="remove-post-image" aria-label="Remove picture">×</button></div>' : '')
     + (state.quotePost ? '<div class="quote-banner"><span class="quote-tag">🔁 Reposting — add your take above (optional), then tap Post</span>'
@@ -3180,6 +3248,7 @@ function feedHtml(){
     + '<div class="composer-row"><span class="poll-tools"><label class="attach-btn" for="post-image-input">📷 Picture</label>'
     + '<button class="attach-btn" data-action="poll-toggle" aria-pressed="'+state.pollOpen+'">📊 Poll</button>'
     + '<button class="attach-btn" data-action="cd-toggle" aria-pressed="'+state.cdOpen+'">⏳ Countdown</button>'
+    + '<button class="attach-btn" data-action="spoiler-toggle" aria-pressed="'+state.spoilerOpen+'">🙈 Spoiler</button>'
     + '<button class="attach-btn" data-action="'+(state.voiceRecording && state.voiceTarget === "post" ? "post-voice-stop" : "post-voice-start")+'" aria-label="'+(state.voiceRecording && state.voiceTarget === "post" ? "Stop recording" : "Record a voice post")+'">'+(state.voiceRecording && state.voiceTarget === "post" ? "⏹ Stop" : "🎙️ Voice")+'</button>'
     + '<button class="attach-btn" data-action="drafts-toggle" aria-expanded="'+state.draftsOpen+'">✍️ Drafts'+(state.drafts.length ? ' ('+state.drafts.length+')' : '')+'</button></span>'
     + '<span class="post-meta" id="composer-count">'+state.composerText.length+'/2000</span>'
@@ -3354,7 +3423,7 @@ async function loadNotifications(){
   quoteReposts.forEach(function(r){ if (actors[r.author_id]) events.push({ kind: "comment", icon: "🔁", actor: actors[r.author_id],
     at: r.created_at, postId: r.id, text: "reposted your post", snippet: snippet(cleanBody(r.body) || myPosts[parseQuote(r.body).origId]) }); });
   mentionPosts.forEach(function(r){ if (actors[r.author_id]) events.push({ kind: "comment", icon: "📣", actor: actors[r.author_id],
-    at: r.created_at, postId: r.id, text: "mentioned you in a post", snippet: snippet(cleanBody(r.body)) }); });
+    at: r.created_at, postId: r.id, text: "mentioned you in a post", snippet: snippet(parsePostSpoiler(r.body) ? "🙈 Spoiler: " + parsePostSpoiler(r.body).label : cleanBody(r.body)) }); });
   mentionComments.forEach(function(r){ if (actors[r.author_id]
       && !(commentReplyParent(r.body) && (commentReplyParent(r.body) in myComments)))
     events.push({ kind: "comment", icon: "📣", actor: actors[r.author_id],
@@ -3456,8 +3525,10 @@ function exploreHtml(){
         + ' · ♥ '+post.like_count+' · 💬 '+post.comment_count
         + (reactionSummary(post) ? ' · '+reactionSummary(post) : '')+'</span></span></button>'
         + postMoodHtml(post)
-        + (postBgCardHtml(post) || ((cleanBody(post.body) && !(img && cleanBody(post.body) === "📷")) ? '<span class="post-body" style="display:block">'+richText(cleanBody(post.body))+(post.poll ? ' <span class="poll-tag">📊 Poll · '+post.poll.total+' votes — tap to vote</span>' : '')+'</span>' : ''))
-        + (img ? '<img class="explore-thumb" src="'+esc(img)+'" alt="Post picture" loading="lazy">' : '')
+        + (parsePostSpoiler(post.body) && !isSpoilerRevealed(post)
+            ? '<span class="explore-spoiler">🙈 Spoiler: '+esc(parsePostSpoiler(post.body).label)+' — tap to open, then tap to reveal 👀</span>'
+            : (postBgCardHtml(post) || ((cleanBody(post.body) && !(img && cleanBody(post.body) === "📷")) ? '<span class="post-body" style="display:block">'+richText(cleanBody(post.body))+(post.poll ? ' <span class="poll-tag">📊 Poll · '+post.poll.total+' votes — tap to vote</span>' : '')+'</span>' : '')))
+        + (img && !(parsePostSpoiler(post.body) && !isSpoilerRevealed(post)) ? '<img class="explore-thumb" src="'+esc(img)+'" alt="Post picture" loading="lazy">' : '')
         + (parsePostVoice(post.body) ? '<span class="explore-voice">🎙️ Voice post · '+voiceDurLabel(parsePostVoice(post.body).dur)+' — tap to listen</span>' : '')
         + (parsePostCountdown(post.body) ? '<span class="explore-cd">⏳ Countdown: '+esc(parsePostCountdown(post.body).label)+' · <span data-cd-at="'+parsePostCountdown(post.body).at+'">'+countdownLeftLabel(parsePostCountdown(post.body).at)+'</span></span>' : '')
         + '<span class="post-actions explore-save"><button class="save-btn'+(isSaved(post.id)?" saved":"")+'" data-action="save-toggle" data-id="'+post.id+'">'+(isSaved(post.id)?"🔖 Saved ✓":"🔖 Save")+'</button></span>'
@@ -3473,7 +3544,7 @@ async function loadTrending(){
   var res = await sb.from("posts").select("body").order("created_at", { ascending: false }).limit(100);
   if (res.error) return;
   var counts = {};
-  (res.data || []).filter(function(r){ return !isStoryPost(r) && !isChatImagePost(r); }).forEach(function(r){
+  (res.data || []).filter(function(r){ return !isStoryPost(r) && !isChatImagePost(r) && !parsePostSpoiler(r.body); }).forEach(function(r){
     var tags = cleanBody(r.body).match(/#[A-Za-z_][A-Za-z0-9_]*/g) || [];
     var seen = {};
     tags.forEach(function(t){ var k = t.slice(1).toLowerCase(); if (!seen[k]){ seen[k] = 1; counts[k] = (counts[k] || 0) + 1; } });
@@ -3627,10 +3698,11 @@ function startQuoteRepost(id){
   var text = cleanBody(post.body); if (text === "📷") text = "";
   if (!text && parsePostVoice(post.body)) text = "🎙️ Voice post · " + voiceDurLabel(parsePostVoice(post.body).dur);
   if (!text && parsePostCountdown(post.body)) text = "⏳ Countdown: " + parsePostCountdown(post.body).label;
+  if (parsePostSpoiler(post.body)) text = "🙈 Spoiler: " + parsePostSpoiler(post.body).label + " — tap to open and reveal";
   state.quotePost = { origId: String(post.id), username: a.username || "someone",
     name: a.display_name || a.username || "Someone",
     origText: text.length > 400 ? text.slice(0, 400) + "…" : text,
-    hasImage: !!postImageUrl(post), marker: quoteMarker(post) };
+    hasImage: !parsePostSpoiler(post.body) && !!postImageUrl(post), marker: quoteMarker(post) };
   state.viewProfile = null; state.activeConv = null; state.tab = "feed";
   state.composerHint = "";
   render();
@@ -3674,7 +3746,21 @@ async function createPost(){
     if (cdBlock){ state.composerText = body; state.composerHint = cdBlock; render();
       var cdf = document.getElementById(!cdLabel ? "cd-label" : "cd-when"); if (cdf) cdf.focus(); return; }
   }
-  if (parseStory(body) || parseQuote(body) || body.indexOf("[[LINKUP_EDITED]]") > -1 || body.indexOf("[[LINKUP_PINNED]]") > -1 || body.indexOf("[[LINKUP_CHATIMG]]") > -1 || body.indexOf("[[LINKUP_CHATVOICE]]") > -1 || body.indexOf("[[LINKUP_COVER]]") > -1 || body.indexOf("[[LINKUP_NOTE]]") > -1 || body.indexOf("[[LINKUP_BG:") > -1 || body.indexOf("[[LINKUP_MOOD:") > -1 || body.indexOf("[[LINKUP_VOICEPOST:") > -1 || body.indexOf("[[LINKUP_COUNTDOWN:") > -1) body = body + "\u200b"; /* typed markers stay plain text */
+  if (state.spoilerOpen)
+    state.spoilerLabel = val("spoiler-label") != null ? val("spoiler-label") : state.spoilerLabel;
+  var spoilerLabel = state.spoilerOpen ? String(state.spoilerLabel || "").trim() : "";
+  if (state.spoilerOpen){
+    var spBlock = voice ? "A spoiler post cannot also be a voice post — remove one of them (✕), then tap Post."
+      : state.pollOpen ? "A spoiler cannot also be a poll — remove the poll (✕ Remove poll) or the spoiler (✕), then tap Post."
+      : state.quotePost ? "A spoiler cannot also be a repost — cancel the repost (✕) or remove the spoiler (✕), then tap Post."
+      : state.cdOpen ? "A spoiler cannot also be a countdown — remove one of them (✕), then tap Post."
+      : (state.composerBg && postBgById(state.composerBg)) ? "A spoiler cannot have a colour background — tap ✕ on 🎨 Background or remove the spoiler (✕), then tap Post."
+      : spoilerLabel.length > 60 ? "Spoiler labels are 60 characters max — shorten it, then tap Post."
+      : (!body && !image) ? "Write the hidden words above (or add a 📷 picture), then tap Post — they will sit behind the 🙈 cover."
+      : "";
+    if (spBlock){ state.composerText = body; state.composerHint = spBlock; render(); return; }
+  }
+  if (parseStory(body) || parseQuote(body) || body.indexOf("[[LINKUP_EDITED]]") > -1 || body.indexOf("[[LINKUP_PINNED]]") > -1 || body.indexOf("[[LINKUP_CHATIMG]]") > -1 || body.indexOf("[[LINKUP_CHATVOICE]]") > -1 || body.indexOf("[[LINKUP_COVER]]") > -1 || body.indexOf("[[LINKUP_NOTE]]") > -1 || body.indexOf("[[LINKUP_BG:") > -1 || body.indexOf("[[LINKUP_MOOD:") > -1 || body.indexOf("[[LINKUP_VOICEPOST:") > -1 || body.indexOf("[[LINKUP_COUNTDOWN:") > -1 || body.indexOf("[[LINKUP_SPOILER:") > -1) body = body + "\u200b"; /* typed markers stay plain text */
   if (state.composerBg && postBgById(state.composerBg)){
     var bgBlock = image ? "A colour background is for text only — remove the picture (×) or tap ✕ on 🎨 Background, then tap Post."
       : state.pollOpen ? "A colour background cannot also be a poll — remove the poll (✕ Remove poll) or tap ✕ on 🎨 Background, then tap Post."
@@ -3717,7 +3803,10 @@ async function createPost(){
   var mood = postMoodById(state.composerMood);
   var moodMarker = mood ? "[[LINKUP_MOOD:" + mood.id + "]]" : "";
   var sendBody;
-  if (state.cdOpen)
+  if (state.spoilerOpen)
+    sendBody = (body || "📷") + (moodMarker ? "\n" + moodMarker : "")
+      + "\n" + spoilerMarker(spoilerLabel);
+  else if (state.cdOpen)
     sendBody = (body ? body + "\n" : "") + (moodMarker ? moodMarker + "\n" : "")
       + countdownMarker(cdAt, cdLabel);
   else if (voice)
@@ -3745,11 +3834,12 @@ async function createPost(){
   state.composerBusy = false;
   if (res.error){
     /* Keep text + picture so Berry can simply tap Post again. */
-    state.composerHint = "Post did not go through (" + res.error.message + "). Your text, picture, voice, mood and countdown are still here — check connection and tap Post again.";
+    state.composerHint = "Post did not go through (" + res.error.message + "). Your text, picture, voice, mood, countdown and spoiler are still here — check connection and tap Post again.";
     render(); return;
   }
   state.composerText = ""; state.composerImage = null; state.feedError = ""; state.quotePost = null; state.composerBg = null; state.composerMood = null; state.composerVoice = null; state.composerVoiceDur = 0; state.draftNote = ""; persistComposerAutosave();
   state.pollOpen = false; state.pollOptions = ["", ""]; state.cdOpen = false; state.cdLabel = ""; state.cdWhen = "";
+  state.spoilerOpen = false; state.spoilerLabel = "";
   await loadFeed(); render();
 }
 async function changeAvatar(file){
@@ -3850,6 +3940,7 @@ async function sharePost(id){
   var who = post && post.author ? "@" + (post.author.username || "someone") : "someone";
   var snippet = post ? cleanBody(post.body).slice(0, 120) : "";
   if (post && !snippet && parsePostCountdown(post.body)) snippet = "⏳ Countdown: " + parsePostCountdown(post.body).label;
+  if (post && parsePostSpoiler(post.body)) snippet = "🙈 Spoiler: " + parsePostSpoiler(post.body).label;
   var text = "Check out " + who + "'s post on Linkup" + (snippet ? ": \u201C" + snippet + "\u201D" : "");
   if (navigator.share){
     try { await navigator.share({ title: "Linkup", text: text, url: url }); return; }
@@ -6427,6 +6518,26 @@ app.addEventListener("click", function(e){
     render();
     var cdw = document.getElementById("cd-when"); if (cdw) cdw.focus();
   }
+  else if (action === "spoiler-toggle"){
+    state.composerText = val("composer") || state.composerText;
+    if (state.spoilerOpen){ state.spoilerOpen = false; state.spoilerLabel = ""; state.composerHint = ""; }
+    else {
+      state.spoilerOpen = true;
+      state.composerHint = "Spoiler on 🙈 Write your post, give it a warning label, then tap Post — it stays hidden until people tap to reveal.";
+    }
+    render();
+    var spl = document.getElementById(state.spoilerOpen ? "spoiler-label" : "composer"); if (spl) spl.focus();
+  }
+  else if (action === "spoiler-reveal"){
+    state.composerText = val("composer") || state.composerText;
+    state.revealedSpoilers[String(id)] = true;
+    render();
+  }
+  else if (action === "spoiler-hide"){
+    state.composerText = val("composer") || state.composerText;
+    delete state.revealedSpoilers[String(id)];
+    render();
+  }
   else if (action === "drafts-toggle"){ state.composerText = val("composer") || state.composerText; state.draftsOpen = !state.draftsOpen; state.draftDeleteArmId = null; render(); }
   else if (action === "draft-save") saveCurrentDraft();
   else if (action === "draft-load") loadDraft(id);
@@ -6649,6 +6760,7 @@ app.addEventListener("input", function(e){
   }
   if (e.target.id === "cd-label") state.cdLabel = e.target.value;
   if (e.target.id === "cd-when") state.cdWhen = e.target.value;
+  if (e.target.id === "spoiler-label") state.spoilerLabel = e.target.value;
   if (e.target.id === "msg-poll-q") state.msgPollQ = e.target.value;
   if (/^msg-poll-opt-\d$/.test(e.target.id))
     state.msgPollOpts[Number(e.target.id.slice(-1))] = e.target.value;
