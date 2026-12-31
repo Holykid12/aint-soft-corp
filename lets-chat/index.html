@@ -655,6 +655,16 @@ html[data-theme="light"] .starred-tools .starred-open{color:#fff}
 .msgsearch-mark{background:rgba(250,204,21,.85);color:#1a1200;border-radius:4px;padding:0 2px}
 .starred-tools .msgsearch-open{background:linear-gradient(90deg,rgba(155,48,255,.95),rgba(217,70,239,.95));border-color:transparent;color:#fff}
 html[data-theme="light"] .starred-tools .msgsearch-open{color:#fff}
+
+.daily-prompt{margin:14px 0 4px;padding:16px;border:1px solid var(--line);border-radius:var(--radius);background:linear-gradient(135deg,rgba(232,54,79,.16),rgba(123,47,247,.16)),var(--panel);box-shadow:var(--shadow)}
+.daily-prompt-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.daily-prompt-tag{font-size:12px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.daily-prompt-dismiss{min-height:28px;padding:2px 8px;color:var(--muted);font-size:15px}
+.daily-prompt-q{margin:10px 0 6px;font-size:20px;line-height:1.35;font-weight:750}
+.daily-prompt-sub{color:var(--muted);font-size:13px;line-height:1.45}
+.daily-prompt-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.daily-prompt-answer{padding:9px 16px;border-radius:999px;background:var(--grad);color:#fff;font-weight:750;box-shadow:var(--glow)}
+.daily-prompt-shuffle{padding:9px 14px;border-radius:999px;border:1px solid var(--line);background:var(--panel2);font-weight:650}
 </style>
 </head>
 <body>
@@ -1475,6 +1485,67 @@ function composerQuestionHtml(){
   return '<div class="cd-editor"><span class="poll-tag">❓ Ask Linkup — ask everyone, crown the best answer ⭐</span>'
     + '<div class="poll-tools"><button class="attach-btn" data-action="question-toggle">✕ Remove question</button></div>'
     + '<p class="composer-hint" style="margin:0">Write your question above (a 📷 picture and 😊 Feeling are welcome), then tap Post. Answers land in the comments, and you can crown one ⭐ Best answer.</p></div>';
+}
+
+var DAILY_PROMPTS = [
+  "What is one thing you want to be known for?",
+  "What small win are you proud of this week?",
+  "If money was handled, what would you build first?",
+  "What skill do you want to master this year?",
+  "What is the best advice you have ever received?",
+  "Describe your perfect day, start to finish.",
+  "What are you learning right now?",
+  "What would you tell yourself one year ago?",
+  "Which city do you want to live in one day, and why?",
+  "What is one habit that changed your life?",
+  "What does success look like to you?",
+  "What is something people misunderstand about you?",
+  "If you could have dinner with anyone, who and why?",
+  "What is your current obsession?",
+  "What goal are you quietly working on?",
+  "What is the bravest thing you have done?",
+  "Which song is on repeat for you right now?",
+  "What would your dream job actually look like day to day?",
+  "What is one thing you want to stop doing?",
+  "What made you smile today?",
+  "If you started a company tomorrow, what would it do?",
+  "What is a lesson failure taught you?",
+  "Who inspires you, and what did you copy from them?",
+  "What is your favourite place in your city?",
+  "What are you saving up for?",
+  "What does your ideal morning routine look like?",
+  "What is one question you wish people asked you?",
+  "Which book, film or video changed how you think?",
+  "What are you most grateful for right now?",
+  "What will you do differently this month?",
+  "Drop one prediction for the future. We will check back."
+];
+function dailyPromptDayKey(d){
+  d = d || new Date();
+  return d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0");
+}
+function dailyPromptOffset(){
+  var raw = safeStorage.getItem("linkup_daily_prompt_offset:" + dailyPromptDayKey());
+  var n = parseInt(raw || "0", 10);
+  return isNaN(n) || n < 0 ? 0 : n;
+}
+function todaysDailyPrompt(){
+  var now = new Date();
+  var start = new Date(now.getFullYear(), 0, 0);
+  var dayOfYear = Math.floor((now - start) / 86400000);
+  var idx = (dayOfYear + dailyPromptOffset()) % DAILY_PROMPTS.length;
+  return DAILY_PROMPTS[idx];
+}
+function dailyPromptHtml(){
+  if (safeStorage.getItem("linkup_daily_prompt_dismissed") === dailyPromptDayKey()) return '';
+  var label = new Date().toLocaleDateString(undefined, { weekday:"long", day:"numeric", month:"long" });
+  return '<section class="daily-prompt" aria-label="Daily Prompt">'
+    + '<div class="daily-prompt-top"><span class="daily-prompt-tag">💡 Daily Prompt · ' + esc(label) + '</span>'
+    + '<button class="daily-prompt-dismiss" data-action="daily-prompt-dismiss" aria-label="Hide today\'s prompt">✕</button></div>'
+    + '<p class="daily-prompt-q">' + esc(todaysDailyPrompt()) + '</p>'
+    + '<p class="daily-prompt-sub">One question a day for everyone on Linkup. Answer it as a post and see who else joins in.</p>'
+    + '<div class="daily-prompt-actions"><button class="daily-prompt-answer" data-action="daily-prompt-answer">✍️ Answer this</button>'
+    + '<button class="daily-prompt-shuffle" data-action="daily-prompt-shuffle">🔀 Another prompt</button></div></section>';
 }
 function cleanBody(body){
   body = stripPinnedMarker(body);
@@ -3370,6 +3441,7 @@ function feedHtml(){
     + storyRailHtml()
     + storyEditorHtml()
     + suggestedHtml()
+    + dailyPromptHtml()
     + '<div class="composer"><textarea id="composer"' + (state.composerBg && postBgById(state.composerBg) ? ' class="has-bg" style="background:' + postBgById(state.composerBg).css + '"' : '') + ' placeholder="What\'s happening, '+displayName(state.me)+'? Type @ to mention" maxlength="2000">'+esc(state.composerText)+'</textarea>'
     + composerBgHtml()
     + composerMoodHtml()
@@ -6717,6 +6789,28 @@ app.addEventListener("click", function(e){
       : "";
     render();
     var qta = document.getElementById("composer"); if (qta) qta.focus();
+  }
+
+  else if (action === "daily-prompt-answer"){
+    var existing = (val("composer") || state.composerText || "").trim();
+    var promptLine = "💡 Daily Prompt: " + todaysDailyPrompt();
+    state.composerText = existing && existing.indexOf(promptLine) === -1
+      ? promptLine + "\n\n" + existing
+      : (existing || promptLine + "\n\nMy take: ");
+    state.composerHint = "Daily Prompt added 💡 Finish your answer above, then tap Post.";
+    render();
+    var dta = document.getElementById("composer");
+    if (dta){ dta.focus(); dta.setSelectionRange(dta.value.length, dta.value.length); dta.scrollIntoView({ behavior:"smooth", block:"center" }); }
+  }
+  else if (action === "daily-prompt-shuffle"){
+    state.composerText = val("composer") || state.composerText;
+    safeStorage.setItem("linkup_daily_prompt_offset:" + dailyPromptDayKey(), String(dailyPromptOffset() + 1));
+    render();
+  }
+  else if (action === "daily-prompt-dismiss"){
+    state.composerText = val("composer") || state.composerText;
+    safeStorage.setItem("linkup_daily_prompt_dismissed", dailyPromptDayKey());
+    render();
   }
   else if (action === "best-answer") toggleBestAnswer(id, btn.getAttribute("data-comment"));
   else if (action === "spoiler-reveal"){
