@@ -352,6 +352,16 @@ html[data-theme="light"] .cd-editor input{background:rgba(255,255,255,.92);color
 .spoiler-tag{font-size:12px;font-weight:850;letter-spacing:.08em;text-transform:uppercase;color:#c99aff}
 .spoiler-hide-btn{margin-left:auto;padding:6px 12px;border-radius:999px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);font-size:13px;font-weight:750;color:var(--muted);cursor:pointer}
 .explore-spoiler{display:block;margin-top:8px;font-weight:750;color:#c99aff}
+.question-banner{display:flex;align-items:center;gap:9px;margin-top:13px;border:1px solid rgba(255,255,255,.14);border-radius:16px;padding:12px 15px;color:#fff;background:linear-gradient(135deg,#7a1020,#e8364f 52%,#7b2ff7);box-shadow:0 8px 22px rgba(0,0,0,.24)}
+.question-banner .q-emoji{font-size:24px;line-height:1}
+.question-banner .q-main{font-weight:850;font-size:15px}
+.question-banner .q-sub{display:block;font-size:12.5px;font-weight:650;color:rgba(255,255,255,.86);margin-top:2px}
+.explore-question{display:block;margin-top:8px;font-weight:800;color:#ff8fa3}
+.comment.best-answer{border:1px solid rgba(245,158,11,.55);background:rgba(245,158,11,.08);border-radius:16px;padding:10px}
+html[data-theme="light"] .comment.best-answer{background:rgba(245,158,11,.12)}
+.best-badge{display:inline-block;font-size:11.5px;font-weight:900;letter-spacing:.06em;text-transform:uppercase;color:#f59e0b;margin-bottom:4px}
+.best-btn{padding:5px 10px;border-radius:999px;background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.45);font-size:12.5px;font-weight:800;color:#f59e0b;cursor:pointer}
+.best-btn.is-best{background:linear-gradient(90deg,#f59e0b,#e8364f);color:#fff;border-color:transparent}
 .appearance-title{font-size:13px;font-weight:850;letter-spacing:.12em;text-transform:uppercase;color:#ff8fa3;padding:18px 18px 8px}
 .reactions{display:flex;gap:7px;flex-wrap:wrap;margin-top:13px}
 .react-btn{display:flex;align-items:center;gap:5px;padding:7px 12px;border-radius:999px;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.08);font-size:16px;line-height:1;color:var(--muted)}
@@ -904,6 +914,7 @@ var state = {
   pollOpen: false, pollOptions: ["", ""], pollVoting: {}, reacting: {},
   cdOpen: false, cdLabel: "", cdWhen: "",
   spoilerOpen: false, spoilerLabel: "", revealedSpoilers: {},
+  questionOpen: false, bestBusy: {},
   stories: [], storiesLoading: false, storiesError: "", storySeen: {},
   storyOpen: false, storyText: "", storyImage: null, storyBusy: false,
   storyHint: "", storyViewer: null, storyNote: "", storyDeleteArm: null,
@@ -1182,6 +1193,7 @@ function quoteMarker(post){
   if (!text && parsePostVoice(post.body)) text = "🎙️ Voice post · " + voiceDurLabel(parsePostVoice(post.body).dur);
   if (!text && parsePostCountdown(post.body)) text = "⏳ Countdown: " + parsePostCountdown(post.body).label;
   if (parsePostSpoiler(post.body)) text = "🙈 Spoiler: " + parsePostSpoiler(post.body).label + " — tap to open and reveal";
+  else if (parsePostQuestion(post.body) && text) text = "❓ " + text;
   if (text.length > 400) text = text.slice(0, 400) + "…";
   return "[[LINKUP_QUOTE:" + post.id + "|"
     + encodeURIComponent(a.username || "someone") + "|"
@@ -1262,7 +1274,7 @@ function postMoodById(id){
   return null;
 }
 function parsePostMood(body){
-  var m = stripPinnedMarker(body).match(/\n?\[\[LINKUP_MOOD:([a-z]+)\]\](?=\n\[\[LINKUP_(?:POLL|QUOTE|BG|VOICEPOST|COUNTDOWN|SPOILER|EDITED)\b|\s*$)/);
+  var m = stripPinnedMarker(body).match(/\n?\[\[LINKUP_MOOD:([a-z]+)\]\](?=\n\[\[LINKUP_(?:POLL|QUOTE|BG|VOICEPOST|COUNTDOWN|SPOILER|QUESTION|EDITED)\b|\s*$)/);
   return m ? postMoodById(m[1]) : null;
 }
 function postMoodHtml(post){
@@ -1428,6 +1440,42 @@ function composerSpoilerHtml(){
     + '<div class="poll-tools"><button class="attach-btn" data-action="spoiler-toggle">✕ Remove spoiler</button></div>'
     + '<p class="composer-hint" style="margin:0">Your words' + ' and picture above will sit behind a 🙈 cover card — nobody sees them until they tap. You will always see your own post.</p></div>';
 }
+/* ---------- Ask Linkup ❓ + Best answer ⭐ ----------
+   Tap ❓ Ask in the composer, write your question, and it
+   lands with a red/purple Ask Linkup banner. Answers are
+   real comments (the comment box becomes "Write your
+   answer…"), the banner counts them live, and the person
+   who asked can crown one ⭐ Best answer — it jumps to the
+   top of the answers with a gold highlight, the banner
+   flips to "⭐ Answered", and the winner gets a
+   notification. Stored with no schema change: the post
+   body ends with a hidden [[LINKUP_QUESTION]] marker and
+   the crown is a hidden-marker comment row
+   [[LINKUP_BEST:<commentId>]] (or :none to un-crown),
+   latest from the asker wins — a crown from anyone else
+   is ignored, and typing either marker yourself stays
+   plain text. Combines with text, a picture and mood;
+   editing/pinning keep it. No poll/repost/voice/colour
+   background/countdown/spoiler. */
+function parsePostQuestion(body){
+  return /\n?\[\[LINKUP_QUESTION\]\]\s*$/.test(stripPinnedMarker(body));
+}
+function questionBannerHtml(post){
+  if (!parsePostQuestion(post.body)) return '';
+  var n = post.comment_count || 0, answered = !!post.bestAnswerId;
+  var sub = answered ? "⭐ Answered — the best answer is crowned below. Tap 💬 to read or add yours."
+    : n === 0 ? "No answers yet — be the first, tap 💬 below."
+    : n + (n === 1 ? " answer" : " answers") + " so far — tap 💬 to read or add yours.";
+  return '<div class="question-banner"><span class="q-emoji">❓</span><span>'
+    + '<span class="q-main">Ask Linkup' + (answered ? " · ⭐ Answered" : "") + '</span>'
+    + '<span class="q-sub">' + sub + '</span></span></div>';
+}
+function composerQuestionHtml(){
+  if (!state.questionOpen) return '';
+  return '<div class="cd-editor"><span class="poll-tag">❓ Ask Linkup — ask everyone, crown the best answer ⭐</span>'
+    + '<div class="poll-tools"><button class="attach-btn" data-action="question-toggle">✕ Remove question</button></div>'
+    + '<p class="composer-hint" style="margin:0">Write your question above (a 📷 picture and 😊 Feeling are welcome), then tap Post. Answers land in the comments, and you can crown one ⭐ Best answer.</p></div>';
+}
 function cleanBody(body){
   body = stripPinnedMarker(body);
   var story = parseStory(body);
@@ -1438,7 +1486,7 @@ function cleanBody(body){
   text = poll ? poll.question : text;
   var prev;
   do { prev = text;
-    text = text.replace(/\n?\[\[LINKUP_(?:BG:[a-z]+|MOOD:[a-z]+|VOICEPOST:\d+|COUNTDOWN:\d+\|[^\]]*|SPOILER:[^\]]*|EDITED|CHATIMG|CHATVOICE|COVER|NOTE)\]\]\s*$/, "");
+    text = text.replace(/\n?\[\[LINKUP_(?:BG:[a-z]+|MOOD:[a-z]+|VOICEPOST:\d+|COUNTDOWN:\d+\|[^\]]*|SPOILER:[^\]]*|QUESTION|EDITED|CHATIMG|CHATVOICE|COVER|NOTE)\]\]\s*$/, "");
   } while (text !== prev);
   return text.trim();
 }
@@ -1462,6 +1510,8 @@ function postMarkerSuffix(body){
     main = "\n" + m[1];
   else if (parsePostSpoiler(text) && (m = text.match(/\n?(\[\[LINKUP_SPOILER:[^\]]*\]\])\s*$/)))
     main = "\n" + m[1];
+  else if (parsePostQuestion(text))
+    main = "\n[[LINKUP_QUESTION]]";
   var mood = parsePostMood(text);
   return (mood ? "\n[[LINKUP_MOOD:" + mood.id + "]]" : "") + main;
 }
@@ -1487,7 +1537,9 @@ function rebuildEditedBody(post, newText){
       || text.indexOf("[[LINKUP_MOOD:") > -1
       || text.indexOf("[[LINKUP_VOICEPOST:") > -1
       || text.indexOf("[[LINKUP_COUNTDOWN:") > -1
-      || text.indexOf("[[LINKUP_SPOILER:") > -1)
+      || text.indexOf("[[LINKUP_SPOILER:") > -1
+      || text.indexOf("[[LINKUP_QUESTION]]") > -1
+      || text.indexOf("[[LINKUP_BEST:") > -1)
     text += "\u200b"; /* typed markers stay plain text */
   var suffix = postMarkerSuffix(post.body);
   if (!text && postImageUrl(post) && !suffix) text = "📷";
@@ -1522,9 +1574,12 @@ async function saveEditPost(id){
   if (!post || post.author_id !== state.me.id) return;
   var text = (val("edit-post-input") || state.editPostText || "").trim();
   state.editPostText = text;
-  if (!text && !postImageUrl(post) && !parseQuote(post.body) && !parsePostMood(post.body) && !parsePostVoice(post.body)){
+  if ((!text && parsePostQuestion(post.body))
+      || (!text && !postImageUrl(post) && !parseQuote(post.body) && !parsePostMood(post.body) && !parsePostVoice(post.body))){
     state.editPostError = parsePoll(post.body)
       ? "Your poll still needs a question — write one, or cancel."
+      : parsePostQuestion(post.body)
+      ? "Your ❓ question still needs words — write it, or cancel."
       : "A post cannot be empty — write something, or cancel (🗑️ Delete removes it).";
     render(); return;
   }
@@ -1718,7 +1773,25 @@ function commentReaction(body){
   var m = String(body || "").match(/^\[\[LINKUP_CMT_REACT:([A-Za-z0-9-]{1,80}):(love|fire|laugh|wow|clap)\]\]$/);
   return m ? { target: m[1], rid: m[2] } : null;
 }
-function isMarkerComment(body){ return voteIndex(body) > -1 || !!reactionId(body) || !!commentReaction(body); }
+function bestAnswerTarget(body){
+  var m = String(body || "").match(/^\[\[LINKUP_BEST:([A-Za-z0-9-]{1,80}|none)\]\]$/);
+  return m ? m[1] : null;
+}
+function isMarkerComment(body){ return voteIndex(body) > -1 || !!reactionId(body) || !!commentReaction(body) || !!bestAnswerTarget(body); }
+/* The crowned answer for a question post: the asker's latest
+   [[LINKUP_BEST:…]] row wins; crowns from anyone else, and
+   :none (un-crowned), mean no best answer. */
+function bestAnswerIdFor(post, rows){
+  if (!post || !parsePostQuestion(post.body)) return null;
+  var latest = null;
+  (rows || []).filter(function(x){
+      return String(x.post_id) === String(post.id)
+        && x.author_id === post.author_id && bestAnswerTarget(x.body);
+    })
+    .sort(function(a,b){ return new Date(a.created_at) - new Date(b.created_at); })
+    .forEach(function(x){ latest = bestAnswerTarget(x.body); });
+  return (latest && latest !== "none") ? latest : null;
+}
 /* ---------- Comment replies ↩️💬 ----------
    Tap ↩️ Reply under any comment and your answer nests under it
    for everyone. A reply is a real comment whose body ends with a
@@ -1801,6 +1874,7 @@ function enrichPosts(rows, likes, commentRows){
       like_count: likes.filter(function(x){ return x.post_id === r.id; }).length,
       comment_count: realComments,
       liked_by_me: likes.some(function(x){ return x.post_id === r.id && x.user_id === state.me.id; }),
+      bestAnswerId: bestAnswerIdFor(r, commentRows),
       poll: poll ? { options: poll.options, counts: counts, total: total, myVote: myVote } : null,
       reactions: { counts: reactCounts, total: reactionTotal, mine: myReaction }
     });
@@ -1981,9 +2055,63 @@ async function toggleCommentReaction(postId, commentId, rid){
   }
   render();
 }
+async function toggleBestAnswer(postId, commentId){
+  var post = findPostCopies(postId)[0];
+  if (!post || !parsePostQuestion(post.body) || !state.me || post.author_id !== state.me.id) return;
+  var key = String(postId);
+  if (state.bestBusy[key]) return;
+  var rows = state.comments[postId] || [];
+  var target = rows.find(function(c){ return String(c.id) === String(commentId) && !isMarkerComment(c.body); });
+  if (!target || target.author_id === state.me.id) return;
+  var prev = bestAnswerIdFor(post, rows);
+  var next = (String(prev) === String(commentId)) ? null : String(commentId);
+  var snapshot = rows.slice();
+  var draftEl = document.getElementById("comment-input");
+  if (draftEl) state.commentDraft = draftEl.value;
+  state.comments[postId] = rows.filter(function(x){
+    return !(bestAnswerTarget(x.body) && x.author_id === state.me.id);
+  });
+  state.comments[postId].push({
+    id: "local-best-" + Date.now(), post_id: postId, author_id: state.me.id,
+    body: "[[LINKUP_BEST:" + (next || "none") + "]]",
+    created_at: new Date().toISOString(), author: state.me
+  });
+  findPostCopies(postId).forEach(function(copy){ copy.bestAnswerId = next; });
+  state.commentReactError = "";
+  if (String(postId).indexOf("local-") === 0 || String(commentId).indexOf("local-") === 0){ render(); return; }
+  state.bestBusy[key] = true; render();
+  var failed = false;
+  var old = await sb.from("post_comments").select("id,body").eq("post_id", postId).eq("author_id", state.me.id);
+  if (old.error) failed = true;
+  var mineRows = (old.data || []).filter(function(x){ return !!bestAnswerTarget(x.body); });
+  for (var i = 0; i < mineRows.length && !failed; i++){
+    var del = await sb.from("post_comments").delete().eq("id", mineRows[i].id);
+    if (del.error) failed = true;
+  }
+  if (!failed){
+    var ins = await sb.from("post_comments").insert({
+      post_id: postId, author_id: state.me.id,
+      body: "[[LINKUP_BEST:" + (next || "none") + "]]"
+    });
+    if (ins.error) failed = true;
+  }
+  delete state.bestBusy[key];
+  if (failed){
+    state.comments[postId] = snapshot;
+    findPostCopies(postId).forEach(function(copy){ copy.bestAnswerId = prev; });
+    state.commentReactError = "That ⭐ Best answer did not save — check your connection and tap again. Nothing was faked.";
+  }
+  render();
+}
 function commentCardHtml(post, c, rows, parent, replyCount){
   var a = c.author || {};
-  return '<div class="comment' + (parent ? ' comment-reply' : '') + '">'
+  var isQuestion = parsePostQuestion(post.body);
+  var isBest = isQuestion && String(bestAnswerIdFor(post, rows)) === String(c.id);
+  var canCrown = isQuestion && state.me && post.author_id === state.me.id
+    && c.author_id !== state.me.id && String(post.id).indexOf("local-") !== 0
+    && String(c.id).indexOf("local-") !== 0;
+  return '<div class="comment' + (parent ? ' comment-reply' : '') + (isBest ? ' best-answer' : '') + '">'
+    + (isBest ? '<span class="best-badge">⭐ Best answer</span>' : '')
     + (a.id
       ? '<button class="author-link comment-author" data-action="view-profile" data-id="'+a.id+'" aria-label="View @'+esc(a.username||"")+' profile">'+avatarHtml(a,"sm")+'<b>'+displayName(a)+badge(a,14)+'</b></button>'
       : avatarHtml(a,"sm")+'<b>'+displayName(a)+badge(a,14)+'</b>')
@@ -1992,12 +2120,27 @@ function commentCardHtml(post, c, rows, parent, replyCount){
     + '<p>'+richText(cleanCommentBody(c.body))+'</p>'
     + commentReactionsHtml(post, c, rows)
     + '<div class="cmt-tools"><button class="cmt-reply-btn" data-action="comment-reply" data-id="'+post.id+'" data-comment="'+c.id+'" aria-label="Reply to @'+esc(a.username||"")+' comment">↩️ Reply</button>'
+    + (canCrown ? '<button class="best-btn'+(isBest ? " is-best" : "")+'" data-action="best-answer" data-id="'+post.id+'" data-comment="'+c.id+'" aria-pressed="'+isBest+'" '+(state.bestBusy[String(post.id)] ? "disabled " : "")+'aria-label="'+(isBest ? "Remove best answer crown" : "Crown this the best answer")+'">'+(isBest ? "⭐ Best ✓ — tap to remove" : "⭐ Best answer")+'</button>' : '')
     + (replyCount ? '<span class="cmt-reply-count">💬 '+replyCount+' '+(replyCount === 1 ? "reply" : "replies")+'</span>' : '')
     + '</div></div></div>';
 }
 function commentsThreadHtml(post, rows){
   var threads = threadedComments(rows);
-  var h = (threads.length ? '<p class="comments-hint">💬 Tap ↩️ Reply under a comment to answer it, or an emoji to react</p>' : '');
+  var isQuestion = parsePostQuestion(post.body);
+  if (isQuestion){
+    var bestId = bestAnswerIdFor(post, rows);
+    if (bestId) threads.sort(function(x, y){
+      return (String(y.comment.id) === String(bestId) ? 1 : 0)
+           - (String(x.comment.id) === String(bestId) ? 1 : 0);
+    });
+  }
+  var h = (threads.length
+    ? '<p class="comments-hint">' + (isQuestion
+        ? (state.me && post.author_id === state.me.id
+            ? "❓ These are your answers — tap ⭐ Best answer under the winner to crown it"
+            : "❓ Answers below — the ⭐ Best answer (crowned by the asker) sits on top")
+        : "💬 Tap ↩️ Reply under a comment to answer it, or an emoji to react") + '</p>'
+    : (isQuestion ? '<p class="comments-hint">❓ No answers yet — write yours below and be the first</p>' : ''));
   threads.forEach(function(t){
     h += commentCardHtml(post, t.comment, rows, null, t.replies.length);
     t.replies.forEach(function(r){ h += commentCardHtml(post, r.comment, rows, r.parent, 0); });
@@ -2239,7 +2382,7 @@ async function saveNote(){
     state.noteError = "Notes are " + NOTE_MAX + " characters max — shorten it a little.";
     render(); return;
   }
-  if (text.indexOf("[[LINKUP_NOTE]]") > -1 || text.indexOf("[[LINKUP_MOOD:") > -1 || text.indexOf("[[LINKUP_VOICEPOST:") > -1 || text.indexOf("[[LINKUP_COUNTDOWN:") > -1 || text.indexOf("[[LINKUP_SPOILER:") > -1) text = text + "\u200b"; /* typed marker stays plain text */
+  if (text.indexOf("[[LINKUP_NOTE]]") > -1 || text.indexOf("[[LINKUP_MOOD:") > -1 || text.indexOf("[[LINKUP_VOICEPOST:") > -1 || text.indexOf("[[LINKUP_COUNTDOWN:") > -1 || text.indexOf("[[LINKUP_SPOILER:") > -1 || text.indexOf("[[LINKUP_QUESTION]]") > -1 || text.indexOf("[[LINKUP_BEST:") > -1) text = text + "\u200b"; /* typed marker stays plain text */
   state.noteBusy = true; state.noteError = ""; render();
   var res = await sb.from("posts")
     .insert({ author_id: state.me.id, body: text + "\n[[LINKUP_NOTE]]" })
@@ -2687,7 +2830,7 @@ async function createStory(){
     var ta = document.getElementById("story-text"); if (ta) ta.focus();
     return;
   }
-  if (parseStory(text) || text.indexOf("[[LINKUP_CHATIMG]]") > -1 || text.indexOf("[[LINKUP_CHATVOICE]]") > -1 || text.indexOf("[[LINKUP_COVER]]") > -1 || text.indexOf("[[LINKUP_NOTE]]") > -1 || text.indexOf("[[LINKUP_MOOD:") > -1 || text.indexOf("[[LINKUP_VOICEPOST:") > -1 || text.indexOf("[[LINKUP_COUNTDOWN:") > -1 || text.indexOf("[[LINKUP_SPOILER:") > -1) text = text + "\u200b"; /* typed marker stays plain text */
+  if (parseStory(text) || text.indexOf("[[LINKUP_CHATIMG]]") > -1 || text.indexOf("[[LINKUP_CHATVOICE]]") > -1 || text.indexOf("[[LINKUP_COVER]]") > -1 || text.indexOf("[[LINKUP_NOTE]]") > -1 || text.indexOf("[[LINKUP_MOOD:") > -1 || text.indexOf("[[LINKUP_VOICEPOST:") > -1 || text.indexOf("[[LINKUP_COUNTDOWN:") > -1 || text.indexOf("[[LINKUP_SPOILER:") > -1 || text.indexOf("[[LINKUP_QUESTION]]") > -1 || text.indexOf("[[LINKUP_BEST:") > -1) text = text + "\u200b"; /* typed marker stays plain text */
   state.storyText = text; state.storyHint = ""; state.storyBusy = true; render();
   var row = { author_id: state.me.id, body: (text || "📷") + "\n[[LINKUP_STORY]]" };
   var res;
@@ -2917,6 +3060,7 @@ function postHtml(post, rank){
     + '<span class="post-name">'+displayName(a)+badge(a)+'</span>'
     + '<span class="post-meta" style="display:block">@'+esc(a.username||"")+' · '+timeAgo(post.created_at)+(isEditedPost(post.body) ? ' · edited ✏️' : '')+'</span></span>'
     + (a.id ? '</button>' : '</span>') + postMoodHtml(post) + '</div>'
+    + (spoilerHidden ? '' : questionBannerHtml(post))
     + (state.editPostId === String(post.id)
         ? '<div class="edit-post-box"><textarea id="edit-post-input" maxlength="2000" aria-label="Edit your post">'+esc(state.editPostText)+'</textarea>'
           + (parsePoll(post.body) ? '<p class="edit-post-note">📊 Poll options stay the same — you are editing the question.</p>' : '')
@@ -2926,6 +3070,7 @@ function postHtml(post, rank){
           + (parsePostVoice(post.body) ? '<p class="edit-post-note">🎙️ Your voice post (' + voiceDurLabel(parsePostVoice(post.body).dur) + ') stays — you are editing the caption.</p>' : '')
           + (parsePostCountdown(post.body) ? '<p class="edit-post-note">⏳ Your countdown (' + esc(parsePostCountdown(post.body).label) + ') stays — you are editing the words above it.</p>' : '')
           + (spoiler ? '<p class="edit-post-note">🙈 Your spoiler cover (' + esc(spoiler.label) + ') stays — you are editing the hidden words.</p>' : '')
+          + (parsePostQuestion(post.body) ? '<p class="edit-post-note">❓ It stays an Ask Linkup question — answers and any ⭐ Best answer stay.</p>' : '')
           + (state.editPostError ? '<p class="edit-post-error">'+esc(state.editPostError)+'</p>' : '')
           + '<div class="edit-post-row"><button class="edit-cancel-btn" data-action="edit-post-cancel">Cancel</button>'
           + '<button class="edit-save-btn" data-action="edit-post-save" data-id="'+post.id+'" '+(state.editPostBusy ? "disabled" : "")+'>'
@@ -2942,7 +3087,7 @@ function postHtml(post, rank){
     + reactionsHtml(post)
     + '<div class="post-actions">'
     + '<button class="'+(post.liked_by_me?"liked":"")+'" data-action="like" data-id="'+post.id+'">'+(post.liked_by_me?"♥":"♡")+' '+post.like_count+'</button>'
-    + '<button data-action="comments" data-id="'+post.id+'">💬 '+post.comment_count+'</button>'
+    + '<button data-action="comments" data-id="'+post.id+'">💬 '+post.comment_count+(parsePostQuestion(post.body) ? (post.comment_count === 1 ? " answer" : " answers") : '')+'</button>'
     + '<button class="repost-btn" data-action="quote-repost" data-id="'+post.id+'" aria-label="Repost this post with your comment">🔁 Repost</button>'
     + '<button class="share-btn" data-action="share-post" data-id="'+post.id+'" aria-label="Share this post">🔗 Share</button>'
     + '<button class="save-btn'+(saved?" saved":"")+'" data-action="save-toggle" data-id="'+post.id+'" aria-label="'+(saved?"Remove from saved posts":"Save this post")+'">'+(saved?"🔖 Saved ✓":"🔖 Save")+'</button>'
@@ -2972,9 +3117,11 @@ function postHtml(post, rank){
         + (replyTo.snippet ? ' — “'+esc(replyTo.snippet)+'”' : '') + '</span>'
         + '<button class="cmt-reply-cancel" data-action="comment-reply-cancel" aria-label="Cancel reply">✕ Cancel</button></div>' : '')
     + '<div class="comment-form"><input id="comment-input" placeholder="'
-    + (replyTo ? 'Reply to @'+esc(replyTo.username)+'… (@ to mention)' : 'Write a comment… (@ to mention)')
+    + (replyTo ? 'Reply to @'+esc(replyTo.username)+'… (@ to mention)'
+       : parsePostQuestion(post.body) ? 'Write your answer… (@ to mention)'
+       : 'Write a comment… (@ to mention)')
     + '" maxlength="1000" value="'+esc(state.commentDraft)+'">'
-    + '<button class="send-btn" data-action="add-comment" data-id="'+post.id+'">Send</button></div></div>';
+    + '<button class="send-btn" data-action="add-comment" data-id="'+post.id+'">'+(parsePostQuestion(post.body) && !replyTo ? "Answer" : "Send")+'</button></div></div>';
   }
   return s + '</article>';
 }
@@ -3121,13 +3268,13 @@ function persistComposerAutosave(){
 function clearComposerForDraft(){
   state.composerText = ""; state.composerMood = null; state.composerBg = null;
   state.pollOpen = false; state.pollOptions = ["", ""]; state.cdOpen = false; state.cdLabel = ""; state.cdWhen = ""; state.composerHint = "";
-  state.spoilerOpen = false; state.spoilerLabel = "";
+  state.spoilerOpen = false; state.spoilerLabel = ""; state.questionOpen = false;
   persistComposerAutosave();
 }
 function saveCurrentDraft(){
   state.composerText = val("composer") || state.composerText;
-  if (state.composerImage || state.composerVoice || state.quotePost || state.cdOpen || state.spoilerOpen){
-    state.composerHint = "Drafts save words, feeling, background and poll options — not a picture, voice post, repost, countdown or spoiler. Post or remove that part first, then save the draft ✍️";
+  if (state.composerImage || state.composerVoice || state.quotePost || state.cdOpen || state.spoilerOpen || state.questionOpen){
+    state.composerHint = "Drafts save words, feeling, background and poll options — not a picture, voice post, repost, countdown, spoiler or ❓ question. Post or remove that part first, then save the draft ✍️";
     state.draftsOpen = true; render(); return;
   }
   var snap = currentDraftSnapshot();
@@ -3162,7 +3309,7 @@ function loadDraft(id){
   state.drafts.splice(idx, 1);
   if (current && current.text !== draft.text) state.drafts = [current].concat(state.drafts).slice(0, DRAFTS_MAX);
   persistDrafts();
-  state.composerText = draft.text; state.composerMood = draft.mood; state.composerBg = draft.bg;
+  state.composerText = draft.text; state.composerMood = draft.mood; state.composerBg = draft.bg; state.questionOpen = false;
   if (draft.poll && draft.poll.some(function(x){ return x.trim(); })){
     state.pollOpen = true; state.pollOptions = draft.poll.concat(["",""]).slice(0, Math.max(2, draft.poll.length));
   } else { state.pollOpen = false; state.pollOptions = ["", ""]; }
@@ -3229,6 +3376,7 @@ function feedHtml(){
     + composerVoiceHtml()
     + composerCountdownHtml()
     + composerSpoilerHtml()
+    + composerQuestionHtml()
     + (state.composerImage ? '<div class="composer-preview"><img src="'+esc(state.composerImage)+'" alt="Picture to post">'
         + '<button class="preview-remove" data-action="remove-post-image" aria-label="Remove picture">×</button></div>' : '')
     + (state.quotePost ? '<div class="quote-banner"><span class="quote-tag">🔁 Reposting — add your take above (optional), then tap Post</span>'
@@ -3249,6 +3397,7 @@ function feedHtml(){
     + '<button class="attach-btn" data-action="poll-toggle" aria-pressed="'+state.pollOpen+'">📊 Poll</button>'
     + '<button class="attach-btn" data-action="cd-toggle" aria-pressed="'+state.cdOpen+'">⏳ Countdown</button>'
     + '<button class="attach-btn" data-action="spoiler-toggle" aria-pressed="'+state.spoilerOpen+'">🙈 Spoiler</button>'
+    + '<button class="attach-btn" data-action="question-toggle" aria-pressed="'+state.questionOpen+'">❓ Ask</button>'
     + '<button class="attach-btn" data-action="'+(state.voiceRecording && state.voiceTarget === "post" ? "post-voice-stop" : "post-voice-start")+'" aria-label="'+(state.voiceRecording && state.voiceTarget === "post" ? "Stop recording" : "Record a voice post")+'">'+(state.voiceRecording && state.voiceTarget === "post" ? "⏹ Stop" : "🎙️ Voice")+'</button>'
     + '<button class="attach-btn" data-action="drafts-toggle" aria-expanded="'+state.draftsOpen+'">✍️ Drafts'+(state.drafts.length ? ' ('+state.drafts.length+')' : '')+'</button></span>'
     + '<span class="post-meta" id="composer-count">'+state.composerText.length+'/2000</span>'
@@ -3316,8 +3465,8 @@ async function loadNotifications(){
   var mine = await sb.from("posts").select("id,body").eq("author_id", state.me.id)
     .order("created_at", { ascending: false }).limit(50);
   if (mine.error){ state.notifLoading = false; state.notifError = "Could not load notifications — check your connection and try again."; if (state.tab === "alerts") render(); return false; }
-  var myPosts = {}, myStories = {};
-  (mine.data || []).forEach(function(r){ if (isCoverPost(r) || isNotePost(r)) return; myPosts[r.id] = cleanBody(r.body); if (isStoryPost(r)) myStories[r.id] = true; });
+  var myPosts = {}, myStories = {}, myQuestions = {};
+  (mine.data || []).forEach(function(r){ if (isCoverPost(r) || isNotePost(r)) return; myPosts[r.id] = cleanBody(r.body); if (isStoryPost(r)) myStories[r.id] = true; if (parsePostQuestion(r.body)) myQuestions[r.id] = true; });
   var ids = Object.keys(myPosts);
   var jobs = [sb.from("follows").select("follower_id,created_at").eq("following_id", state.me.id)
     .order("created_at", { ascending: false }).limit(30),
@@ -3338,7 +3487,9 @@ async function loadNotifications(){
     sb.from("post_comments").select("post_id,author_id,body,created_at").neq("author_id", state.me.id)
       .ilike("body", "LINKUP_CMT_REACT").order("created_at", { ascending: false }).limit(50),
     sb.from("post_comments").select("post_id,author_id,body,created_at").neq("author_id", state.me.id)
-      .ilike("body", "LINKUP_CMT_REPLY").order("created_at", { ascending: false }).limit(50)];
+      .ilike("body", "LINKUP_CMT_REPLY").order("created_at", { ascending: false }).limit(50),
+    sb.from("post_comments").select("post_id,author_id,body,created_at").neq("author_id", state.me.id)
+      .ilike("body", "LINKUP_BEST").order("created_at", { ascending: false }).limit(50)];
   if (ids.length){
     jobs.push(sb.from("post_likes").select("post_id,user_id,created_at").in("post_id", ids)
       .neq("user_id", state.me.id).order("created_at", { ascending: false }).limit(30));
@@ -3346,8 +3497,8 @@ async function loadNotifications(){
       .neq("author_id", state.me.id).order("created_at", { ascending: false }).limit(30));
   }
   var res = await Promise.all(jobs);
-  var follows = res[0].data || [], likes = ids.length ? (res[10].data || []) : [],
-      comments = ids.length ? (res[11].data || []) : [];
+  var follows = res[0].data || [], likes = ids.length ? (res[11].data || []) : [],
+      comments = ids.length ? (res[12].data || []) : [];
   var mentionPosts = ((res[4] || {}).data || []).filter(function(r){
     return !isStoryPost(r) && !isChatImagePost(r) && mentionsMe(cleanBody(r.body)); });
   var mentionComments = ((res[5] || {}).data || []).filter(function(r){
@@ -3390,6 +3541,15 @@ async function loadNotifications(){
     return parent && (parent in myComments);
   });
   cmtReplies.forEach(function(r){ actorIds[r.author_id] = 1; });
+  var bestCrowns = [], seenBestPost = {};
+  ((res[10] || {}).data || []).forEach(function(r){
+    var bt = bestAnswerTarget(r.body);
+    if (!bt || bt === "none" || !(bt in myComments)) return;
+    if (seenBestPost[r.post_id]) return; seenBestPost[r.post_id] = 1;
+    bestCrowns.push({ author_id: r.author_id, at: r.created_at,
+      postId: r.post_id, snippet: myComments[bt].body });
+  });
+  bestCrowns.forEach(function(r){ actorIds[r.author_id] = 1; });
   /* jobs order: follows, myMsgs, msgReacts, quotes, [likes, comments] */
   var quoteReposts = (res[3] || {}).data || [];
   quoteReposts = quoteReposts.filter(function(r){
@@ -3415,9 +3575,10 @@ async function loadNotifications(){
     else if (commentReaction(r.body)) { /* comment reactions notify the comment author below, not the post author */ }
     else if (reactionId(r.body)) events.push({ kind: myStories[r.post_id] ? "story" : "comment", icon: reactionEmoji(reactionId(r.body)), actor: actors[r.author_id],
       at: r.created_at, postId: r.post_id, text: "reacted " + reactionEmoji(reactionId(r.body)) + (myStories[r.post_id] ? " to your story" : " to your post"), snippet: snippet(myPosts[r.post_id]) });
+    else if (bestAnswerTarget(r.body)) { /* crowns notify the answer author below, not the asker */ }
     else if (commentReplyParent(r.body) && (commentReplyParent(r.body) in myComments)) { /* replies to your comment notify below, not twice */ }
-    else events.push({ kind: myStories[r.post_id] ? "story" : "comment", icon: "💬", actor: actors[r.author_id],
-      at: r.created_at, postId: r.post_id, text: myStories[r.post_id] ? "commented on your story" : "commented on your post", snippet: snippet(cleanCommentBody(r.body)) }); });
+    else events.push({ kind: myStories[r.post_id] ? "story" : "comment", icon: myQuestions[r.post_id] ? "❓" : "💬", actor: actors[r.author_id],
+      at: r.created_at, postId: r.post_id, text: myStories[r.post_id] ? "commented on your story" : myQuestions[r.post_id] ? "answered your question" : "commented on your post", snippet: snippet(cleanCommentBody(r.body)) }); });
   follows.forEach(function(r){ if (actors[r.follower_id]) events.push({ kind: "follow", icon: "👥", actor: actors[r.follower_id],
     at: r.created_at, postId: null, text: "started following you", snippet: "" }); });
   quoteReposts.forEach(function(r){ if (actors[r.author_id]) events.push({ kind: "comment", icon: "🔁", actor: actors[r.author_id],
@@ -3434,6 +3595,9 @@ async function loadNotifications(){
   cmtReacts.forEach(function(r){ if (actors[r.author_id]) events.push({ kind: "comment", icon: reactionEmoji(r.rid),
     actor: actors[r.author_id], at: r.at, postId: r.postId,
     text: "reacted " + reactionEmoji(r.rid) + " to your comment", snippet: snippet(cleanCommentBody(r.snippet)) }); });
+  bestCrowns.forEach(function(r){ if (actors[r.author_id]) events.push({ kind: "comment", icon: "⭐",
+    actor: actors[r.author_id], at: r.at, postId: r.postId,
+    text: "crowned your answer ⭐ Best answer", snippet: snippet(cleanCommentBody(r.snippet)) }); });
   cmtReplies.forEach(function(r){ if (actors[r.author_id]) events.push({ kind: "comment", icon: "↩️",
     actor: actors[r.author_id], at: r.created_at, postId: r.post_id,
     text: "replied to your comment", snippet: snippet(cleanCommentBody(r.body)) }); });
@@ -3531,6 +3695,7 @@ function exploreHtml(){
         + (img && !(parsePostSpoiler(post.body) && !isSpoilerRevealed(post)) ? '<img class="explore-thumb" src="'+esc(img)+'" alt="Post picture" loading="lazy">' : '')
         + (parsePostVoice(post.body) ? '<span class="explore-voice">🎙️ Voice post · '+voiceDurLabel(parsePostVoice(post.body).dur)+' — tap to listen</span>' : '')
         + (parsePostCountdown(post.body) ? '<span class="explore-cd">⏳ Countdown: '+esc(parsePostCountdown(post.body).label)+' · <span data-cd-at="'+parsePostCountdown(post.body).at+'">'+countdownLeftLabel(parsePostCountdown(post.body).at)+'</span></span>' : '')
+        + (parsePostQuestion(post.body) ? '<span class="explore-question">❓ Ask Linkup · '+post.comment_count+(post.comment_count === 1 ? " answer" : " answers")+(post.bestAnswerId ? " · ⭐ Answered" : " — tap to answer")+'</span>' : '')
         + '<span class="post-actions explore-save"><button class="save-btn'+(isSaved(post.id)?" saved":"")+'" data-action="save-toggle" data-id="'+post.id+'">'+(isSaved(post.id)?"🔖 Saved ✓":"🔖 Save")+'</button></span>'
         + '</div>';
     }).join("");
@@ -3699,6 +3864,7 @@ function startQuoteRepost(id){
   if (!text && parsePostVoice(post.body)) text = "🎙️ Voice post · " + voiceDurLabel(parsePostVoice(post.body).dur);
   if (!text && parsePostCountdown(post.body)) text = "⏳ Countdown: " + parsePostCountdown(post.body).label;
   if (parsePostSpoiler(post.body)) text = "🙈 Spoiler: " + parsePostSpoiler(post.body).label + " — tap to open and reveal";
+  else if (parsePostQuestion(post.body) && text) text = "❓ " + text;
   state.quotePost = { origId: String(post.id), username: a.username || "someone",
     name: a.display_name || a.username || "Someone",
     origText: text.length > 400 ? text.slice(0, 400) + "…" : text,
@@ -3760,7 +3926,19 @@ async function createPost(){
       : "";
     if (spBlock){ state.composerText = body; state.composerHint = spBlock; render(); return; }
   }
-  if (parseStory(body) || parseQuote(body) || body.indexOf("[[LINKUP_EDITED]]") > -1 || body.indexOf("[[LINKUP_PINNED]]") > -1 || body.indexOf("[[LINKUP_CHATIMG]]") > -1 || body.indexOf("[[LINKUP_CHATVOICE]]") > -1 || body.indexOf("[[LINKUP_COVER]]") > -1 || body.indexOf("[[LINKUP_NOTE]]") > -1 || body.indexOf("[[LINKUP_BG:") > -1 || body.indexOf("[[LINKUP_MOOD:") > -1 || body.indexOf("[[LINKUP_VOICEPOST:") > -1 || body.indexOf("[[LINKUP_COUNTDOWN:") > -1 || body.indexOf("[[LINKUP_SPOILER:") > -1) body = body + "\u200b"; /* typed markers stay plain text */
+  if (state.questionOpen){
+    var qBlock = voice ? "A ❓ question cannot also be a voice post — remove one of them (✕), then tap Post."
+      : state.pollOpen ? "A ❓ question cannot also be a poll — remove the poll (✕ Remove poll) or the question (✕), then tap Post."
+      : state.quotePost ? "A ❓ question cannot also be a repost — cancel the repost (✕) or remove the question (✕), then tap Post."
+      : state.cdOpen ? "A ❓ question cannot also be a countdown — remove one of them (✕), then tap Post."
+      : state.spoilerOpen ? "A ❓ question cannot also be a spoiler — remove one of them (✕), then tap Post."
+      : (state.composerBg && postBgById(state.composerBg)) ? "A ❓ question cannot have a colour background — tap ✕ on 🎨 Background or remove the question (✕), then tap Post."
+      : !body ? "Write your question above first ❓ then tap Post — everyone can answer it."
+      : "";
+    if (qBlock){ state.composerText = body; state.composerHint = qBlock; render();
+      var qf = document.getElementById("composer"); if (qf) qf.focus(); return; }
+  }
+  if (parseStory(body) || parseQuote(body) || body.indexOf("[[LINKUP_EDITED]]") > -1 || body.indexOf("[[LINKUP_PINNED]]") > -1 || body.indexOf("[[LINKUP_CHATIMG]]") > -1 || body.indexOf("[[LINKUP_CHATVOICE]]") > -1 || body.indexOf("[[LINKUP_COVER]]") > -1 || body.indexOf("[[LINKUP_NOTE]]") > -1 || body.indexOf("[[LINKUP_BG:") > -1 || body.indexOf("[[LINKUP_MOOD:") > -1 || body.indexOf("[[LINKUP_VOICEPOST:") > -1 || body.indexOf("[[LINKUP_COUNTDOWN:") > -1 || body.indexOf("[[LINKUP_SPOILER:") > -1 || body.indexOf("[[LINKUP_QUESTION]]") > -1 || body.indexOf("[[LINKUP_BEST:") > -1) body = body + "\u200b"; /* typed markers stay plain text */
   if (state.composerBg && postBgById(state.composerBg)){
     var bgBlock = image ? "A colour background is for text only — remove the picture (×) or tap ✕ on 🎨 Background, then tap Post."
       : state.pollOpen ? "A colour background cannot also be a poll — remove the poll (✕ Remove poll) or tap ✕ on 🎨 Background, then tap Post."
@@ -3803,7 +3981,9 @@ async function createPost(){
   var mood = postMoodById(state.composerMood);
   var moodMarker = mood ? "[[LINKUP_MOOD:" + mood.id + "]]" : "";
   var sendBody;
-  if (state.spoilerOpen)
+  if (state.questionOpen)
+    sendBody = body + (moodMarker ? "\n" + moodMarker : "") + "\n[[LINKUP_QUESTION]]";
+  else if (state.spoilerOpen)
     sendBody = (body || "📷") + (moodMarker ? "\n" + moodMarker : "")
       + "\n" + spoilerMarker(spoilerLabel);
   else if (state.cdOpen)
@@ -3834,12 +4014,12 @@ async function createPost(){
   state.composerBusy = false;
   if (res.error){
     /* Keep text + picture so Berry can simply tap Post again. */
-    state.composerHint = "Post did not go through (" + res.error.message + "). Your text, picture, voice, mood, countdown and spoiler are still here — check connection and tap Post again.";
+    state.composerHint = "Post did not go through (" + res.error.message + "). Your text, picture, voice, mood, countdown, spoiler and ❓ question are still here — check connection and tap Post again.";
     render(); return;
   }
   state.composerText = ""; state.composerImage = null; state.feedError = ""; state.quotePost = null; state.composerBg = null; state.composerMood = null; state.composerVoice = null; state.composerVoiceDur = 0; state.draftNote = ""; persistComposerAutosave();
   state.pollOpen = false; state.pollOptions = ["", ""]; state.cdOpen = false; state.cdLabel = ""; state.cdWhen = "";
-  state.spoilerOpen = false; state.spoilerLabel = "";
+  state.spoilerOpen = false; state.spoilerLabel = ""; state.questionOpen = false;
   await loadFeed(); render();
 }
 async function changeAvatar(file){
@@ -3941,6 +4121,7 @@ async function sharePost(id){
   var snippet = post ? cleanBody(post.body).slice(0, 120) : "";
   if (post && !snippet && parsePostCountdown(post.body)) snippet = "⏳ Countdown: " + parsePostCountdown(post.body).label;
   if (post && parsePostSpoiler(post.body)) snippet = "🙈 Spoiler: " + parsePostSpoiler(post.body).label;
+  else if (post && parsePostQuestion(post.body) && snippet) snippet = "❓ " + snippet;
   var text = "Check out " + who + "'s post on Linkup" + (snippet ? ": \u201C" + snippet + "\u201D" : "");
   if (navigator.share){
     try { await navigator.share({ title: "Linkup", text: text, url: url }); return; }
@@ -6528,6 +6709,16 @@ app.addEventListener("click", function(e){
     render();
     var spl = document.getElementById(state.spoilerOpen ? "spoiler-label" : "composer"); if (spl) spl.focus();
   }
+  else if (action === "question-toggle"){
+    state.composerText = val("composer") || state.composerText;
+    state.questionOpen = !state.questionOpen;
+    state.composerHint = state.questionOpen
+      ? "Ask Linkup on ❓ Write your question, then tap Post — answers land in the comments and you crown the ⭐ Best answer."
+      : "";
+    render();
+    var qta = document.getElementById("composer"); if (qta) qta.focus();
+  }
+  else if (action === "best-answer") toggleBestAnswer(id, btn.getAttribute("data-comment"));
   else if (action === "spoiler-reveal"){
     state.composerText = val("composer") || state.composerText;
     state.revealedSpoilers[String(id)] = true;
