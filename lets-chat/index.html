@@ -665,6 +665,18 @@ html[data-theme="light"] .starred-tools .msgsearch-open{color:#fff}
 .daily-prompt-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
 .daily-prompt-answer{padding:9px 16px;border-radius:999px;background:var(--grad);color:#fff;font-weight:750;box-shadow:var(--glow)}
 .daily-prompt-shuffle{padding:9px 14px;border-radius:999px;border:1px solid var(--line);background:var(--panel2);font-weight:650}
+.muted-panel{margin:14px 0 4px;padding:16px;border:1px solid var(--line);border-radius:var(--radius);background:var(--panel);box-shadow:var(--shadow)}
+.muted-panel h2{margin:0 0 6px;font-size:18px}
+.muted-panel p{color:var(--muted);font-size:13px;line-height:1.5;margin:0 0 12px}
+.muted-add{display:flex;gap:8px}
+.muted-add input{flex:1;min-width:0;padding:10px 12px;border-radius:999px;border:1px solid var(--line);background:var(--panel2);color:var(--text)}
+.muted-add button{padding:10px 16px;border-radius:999px;background:var(--grad);color:#fff;font-weight:750}
+.muted-chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.muted-chip{display:inline-flex;align-items:center;gap:7px;padding:7px 8px 7px 13px;border-radius:999px;border:1px solid var(--line);background:var(--panel2);font-weight:650;font-size:13px}
+.muted-chip button{width:22px;height:22px;border-radius:50%;background:rgba(127,127,127,.25);font-size:12px;line-height:1}
+.muted-note{margin-top:10px!important}
+.muted-banner{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0 4px;padding:11px 14px;border:1px dashed var(--line);border-radius:var(--radius);color:var(--muted);font-size:13px}
+.muted-banner button{padding:6px 12px;border-radius:999px;border:1px solid var(--line);background:var(--panel2);font-weight:700;color:var(--text)}
 </style>
 </head>
 <body>
@@ -925,6 +937,7 @@ var state = {
   cdOpen: false, cdLabel: "", cdWhen: "",
   spoilerOpen: false, spoilerLabel: "", revealedSpoilers: {},
   questionOpen: false, bestBusy: {},
+  mutedOpen: false, mutedNote: "", showMuted: false,
   stories: [], storiesLoading: false, storiesError: "", storySeen: {},
   storyOpen: false, storyText: "", storyImage: null, storyBusy: false,
   storyHint: "", storyViewer: null, storyNote: "", storyDeleteArm: null,
@@ -1546,6 +1559,64 @@ function dailyPromptHtml(){
     + '<p class="daily-prompt-sub">One question a day for everyone on Linkup. Answer it as a post and see who else joins in.</p>'
     + '<div class="daily-prompt-actions"><button class="daily-prompt-answer" data-action="daily-prompt-answer">✍️ Answer this</button>'
     + '<button class="daily-prompt-shuffle" data-action="daily-prompt-shuffle">🔀 Another prompt</button></div></section>';
+}
+
+/* ---------- Muted Words 🔇 ----------
+   Your feed, your rules: hide posts containing words, phrases or
+   #hashtags you choose. Private, per user, on this device only —
+   nobody is told, your own posts are never hidden, and a banner
+   always says how many posts are hidden so nothing vanishes
+   silently. No database/schema change. */
+var MUTED_MAX = 50;
+function mutedWordsKey(){ return "linkup_muted_words:" + (state.me ? state.me.id : "guest"); }
+function cleanMutedWord(w){
+  return String(w || "").trim().toLowerCase().replace(/\s+/g, " ").slice(0, 40);
+}
+function loadMutedWords(){
+  try {
+    var raw = JSON.parse(safeStorage.getItem(mutedWordsKey()) || "[]");
+    if (!Array.isArray(raw)) return [];
+    var seen = {}, out = [];
+    raw.forEach(function(w){
+      var c = cleanMutedWord(w);
+      if (c && !seen[c]){ seen[c] = true; out.push(c); }
+    });
+    return out.slice(0, MUTED_MAX);
+  } catch(e){ return []; }
+}
+function saveMutedWords(list){
+  safeStorage.setItem(mutedWordsKey(), JSON.stringify(list.slice(0, MUTED_MAX)));
+}
+function postMatchesMuted(post, words){
+  if (!words.length || !post || (state.me && post.author_id === state.me.id)) return false;
+  var author = post.author || {};
+  var hay = (cleanBody(post.body) + " @" + (author.username || "") + " " + (author.display_name || "")).toLowerCase();
+  return words.some(function(w){ return hay.indexOf(w) !== -1; });
+}
+function mutedPanelHtml(){
+  if (!state.mutedOpen) return '';
+  var words = loadMutedWords();
+  return '<section class="muted-panel" aria-label="Muted words">'
+    + '<h2>🔇 Muted words</h2>'
+    + '<p>Hide posts containing a word, phrase or #hashtag from your feed — every tab. '
+    + 'Private on this device, nobody is told, and your own posts are never hidden.</p>'
+    + '<div class="muted-add"><input id="muted-input" maxlength="40" placeholder="e.g. spoiler, #football, transfer news" aria-label="Word, phrase or hashtag to mute">'
+    + '<button data-action="muted-add">Mute</button></div>'
+    + (words.length
+      ? '<div class="muted-chips">' + words.map(function(w){
+          return '<span class="muted-chip">' + esc(w)
+            + '<button data-action="muted-remove" data-word="' + esc(w) + '" aria-label="Unmute ' + esc(w) + '">✕</button></span>';
+        }).join("") + '</div>'
+      : '<p class="muted-note">Nothing muted yet. Add your first word above.</p>')
+    + (state.mutedNote ? '<p class="muted-note">' + esc(state.mutedNote) + '</p>' : '')
+    + '</section>';
+}
+function mutedBannerHtml(hidden){
+  if (!hidden) return '';
+  return '<div class="muted-banner"><span>🔇 ' + hidden + (hidden === 1 ? ' post' : ' posts')
+    + ' hidden by your muted words.</span>'
+    + '<button data-action="muted-show">' + (state.showMuted ? 'Hide them again' : 'Show anyway') + '</button>'
+    + '<button data-action="muted-toggle">Manage</button></div>';
 }
 function cleanBody(body){
   body = stripPinnedMarker(body);
@@ -3256,7 +3327,7 @@ async function loadFollowingIds(){
   state.followingLoaded = true;
   if (state.tab === "feed" && state.feedMode === "following" && !state.composerText && !state.storyOpen && !state.storyViewer && !state.editPostId) render();
 }
-function visiblePosts(){
+function baseVisiblePosts(){
   if (state.feedMode === "close")
     return state.posts.filter(function(x){ return isCloseFriend(x.author_id); });
   if (state.feedMode === "following")
@@ -3269,6 +3340,18 @@ function visiblePosts(){
       return new Date(b.created_at) - new Date(a.created_at);
     });
   return state.posts;
+}
+function visiblePosts(){
+  var base = baseVisiblePosts();
+  if (state.showMuted) return base;
+  var words = loadMutedWords();
+  if (!words.length) return base;
+  return base.filter(function(x){ return !postMatchesMuted(x, words); });
+}
+function mutedHiddenCount(){
+  var words = loadMutedWords();
+  if (!words.length) return 0;
+  return baseVisiblePosts().filter(function(x){ return postMatchesMuted(x, words); }).length;
 }
 function feedTabsHtml(){
   var followingCount = state.posts.filter(function(x){ return x.author_id === state.me.id || state.followingIds[x.author_id]; }).length;
@@ -3430,6 +3513,7 @@ function feedHtml(){
     + '<button class="bell-btn" data-action="open-saved" aria-label="Saved posts">🔖'
     + (state.savedIds.length ? '<span class="bell-count">'+(state.savedIds.length > 99 ? "99+" : state.savedIds.length)+'</span>' : '')
     + '</button>'
+    + '<button class="bell-btn" data-action="muted-toggle" aria-label="Muted words">🔇</button>'
     + '<button class="bell-btn" data-action="open-explore" aria-label="Explore and search">🔎</button>'
     + '<button class="bell-btn" data-action="open-alerts" aria-label="Notifications">🔔'
     + (state.notifUnread ? '<span class="bell-count">'+(state.notifUnread > 9 ? "9+" : state.notifUnread)+'</span>' : '')
@@ -3442,6 +3526,7 @@ function feedHtml(){
     + storyEditorHtml()
     + suggestedHtml()
     + dailyPromptHtml()
+    + mutedPanelHtml()
     + '<div class="composer"><textarea id="composer"' + (state.composerBg && postBgById(state.composerBg) ? ' class="has-bg" style="background:' + postBgById(state.composerBg).css + '"' : '') + ' placeholder="What\'s happening, '+displayName(state.me)+'? Type @ to mention" maxlength="2000">'+esc(state.composerText)+'</textarea>'
     + composerBgHtml()
     + composerMoodHtml()
@@ -3480,7 +3565,10 @@ function feedHtml(){
   if (state.themeNote) h += '<p class="note" style="text-align:center">'+esc(state.themeNote)+' ✓ — more themes in Profile 👤</p>';
   if (state.feedError) h += '<p class="note">' + esc(state.feedError) + '</p>';
   var shown = visiblePosts();
+  h += mutedBannerHtml(mutedHiddenCount());
   if (state.feedLoading) h += '<p class="empty loading-state">Loading feed…</p>';
+  else if (!shown.length && mutedHiddenCount() && !state.showMuted)
+    h += '<p class="empty">Everything here is muted 🔇<br>Tap <b>Show anyway</b> above, or manage your muted words.</p>';
   else if (!shown.length && state.feedMode === "close" && !state.closeIds.length)
     h += '<p class="empty">No Close Friends yet ⭐<br>Tap <b>⭐ Close</b> on a post, the ⭐ next to someone in People 👥, or <b>⭐ Add to Close Friends</b> on their profile — then only their posts land here. Your list is private, on this device.</p>';
   else if (!shown.length && state.feedMode === "close")
@@ -6810,6 +6898,40 @@ app.addEventListener("click", function(e){
   else if (action === "daily-prompt-dismiss"){
     state.composerText = val("composer") || state.composerText;
     safeStorage.setItem("linkup_daily_prompt_dismissed", dailyPromptDayKey());
+    render();
+  }
+  else if (action === "muted-toggle"){
+    state.composerText = val("composer") || state.composerText;
+    state.mutedOpen = !state.mutedOpen; state.mutedNote = "";
+    render();
+    var mi = document.getElementById("muted-input"); if (mi) mi.focus();
+  }
+  else if (action === "muted-add"){
+    state.composerText = val("composer") || state.composerText;
+    var word = cleanMutedWord(val("muted-input"));
+    var words = loadMutedWords();
+    if (!word) state.mutedNote = "Type a word, phrase or #hashtag first.";
+    else if (words.indexOf(word) !== -1) state.mutedNote = "\u201c" + word + "\u201d is already muted 🔇";
+    else if (words.length >= MUTED_MAX) state.mutedNote = "You can mute up to " + MUTED_MAX + " words — remove one first.";
+    else {
+      words.push(word); saveMutedWords(words); state.showMuted = false;
+      var hiddenNow = mutedHiddenCount();
+      state.mutedNote = "Muted 🔇 Posts with \u201c" + word + "\u201d are hidden from your feed"
+        + (hiddenNow ? " (" + hiddenNow + " hidden right now)." : ".");
+    }
+    render();
+    var mi2 = document.getElementById("muted-input"); if (mi2) mi2.focus();
+  }
+  else if (action === "muted-remove"){
+    state.composerText = val("composer") || state.composerText;
+    var gone = cleanMutedWord(btn.getAttribute("data-word"));
+    saveMutedWords(loadMutedWords().filter(function(w){ return w !== gone; }));
+    state.mutedNote = "Unmuted \u201c" + gone + "\u201d — those posts are back in your feed.";
+    render();
+  }
+  else if (action === "muted-show"){
+    state.composerText = val("composer") || state.composerText;
+    state.showMuted = !state.showMuted;
     render();
   }
   else if (action === "best-answer") toggleBestAnswer(id, btn.getAttribute("data-comment"));
